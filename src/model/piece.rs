@@ -9,6 +9,25 @@ pub struct Crop {
     pub b: u32,
 }
 
+/// The box round some pieces, in sheet pixels.
+#[derive(Clone, Copy)]
+pub struct Bounds {
+    pub min_x: f64,
+    pub min_y: f64,
+    pub max_x: f64,
+    pub max_y: f64,
+}
+
+impl Bounds {
+    pub fn w(&self) -> f64 {
+        self.max_x - self.min_x
+    }
+
+    pub fn h(&self) -> f64 {
+        self.max_y - self.min_y
+    }
+}
+
 #[derive(Clone)]
 pub struct Piece {
     pub id: u32,
@@ -64,6 +83,23 @@ impl Piece {
         let (w, h) = (f64::from(w), f64::from(h));
         let (s, c) = self.rot.to_radians().sin_cos();
         (w * c.abs() + h * s.abs(), w * s.abs() + h * c.abs())
+    }
+
+    /// The four corners of the cropped rectangle in sheet pixels, from the top left, clockwise.
+    pub fn corners(&self) -> [(f64, f64); 4] {
+        let (w, h) = self.cropped();
+        let (hw, hh) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
+        let (s, c) = self.rot.to_radians().sin_cos();
+        [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)].map(|(u, v)| (self.x + c * u - s * v, self.y + s * u + c * v))
+    }
+
+    /// True when the sheet point lies inside the cropped rectangle.
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        let (w, h) = self.cropped();
+        let (s, c) = self.rot.to_radians().sin_cos();
+        let (dx, dy) = (x - self.x, y - self.y);
+        let (u, v) = (c * dx + s * dy, -s * dx + c * dy);
+        u.abs() <= f64::from(w) / 2.0 && v.abs() <= f64::from(h) / 2.0
     }
 
     /// Takes over the place of the piece whose image this one replaces.

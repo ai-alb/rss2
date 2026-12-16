@@ -24,6 +24,8 @@ pub struct Scan {
     pub data: Vec<u8>,
     /// Small preview for the grid map.
     pub thumb: Thumb,
+    /// Preview for the canvas, 2048 pixels on the long side at most.
+    pub preview: Thumb,
     /// Things to tell the user.
     pub notes: Vec<String>,
 }
@@ -64,7 +66,8 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let px = frame.width as usize * frame.height as usize;
     let (data, channels) = to_8bit(buf, frame.color_type, frame.bit_depth, px)?;
     let thumb = thumb::make(frame.width, frame.height, channels, &data);
-    Ok(Scan { w: frame.width, h: frame.height, channels, data, thumb, notes })
+    let preview = thumb::preview(frame.width, frame.height, channels, &data);
+    Ok(Scan { w: frame.width, h: frame.height, channels, data, thumb, preview, notes })
 }
 
 /// 16 bit to 8 bit with rounding, alpha laid over white. Returns the pixels and their channel count.
@@ -137,7 +140,8 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let channels = space.num_components();
     let (data, w, h) = orient::apply(data, usize::from(info.width), usize::from(info.height), channels, orientation);
     let thumb = thumb::make(w as u32, h as u32, channels as u8, &data);
-    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, thumb, notes })
+    let preview = thumb::preview(w as u32, h as u32, channels as u8, &data);
+    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, thumb, preview, notes })
 }
 
 /// Hypothesis, not proven: an sRGB profile names itself "sRGB" in its description.

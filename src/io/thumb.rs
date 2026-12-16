@@ -1,7 +1,9 @@
-//! Small preview of a scan for the grid map.
+//! Small pictures of a scan: the grid map thumbnail and the canvas preview.
 
-/// Longest side of a thumbnail in pixels, as the html's 140.
-const LONG: usize = 140;
+/// Longest side of a grid map thumbnail in pixels, as the html's 140.
+const THUMB_LONG: usize = 140;
+/// Longest side of the canvas preview in pixels, as the html's 2048 (`ps`).
+pub const PREVIEW_LONG: usize = 2048;
 
 pub struct Thumb {
     pub w: u32,
@@ -10,12 +12,22 @@ pub struct Thumb {
     pub rgba: Vec<u8>,
 }
 
-/// Averages the scan down to `LONG` pixels on the long side (never enlarged). `data` has `channels`
-/// bytes per pixel, rows top to bottom. A picture with too little data gives a white thumbnail.
+/// The grid map thumbnail of a scan.
 pub fn make(w: u32, h: u32, channels: u8, data: &[u8]) -> Thumb {
+    scaled(w, h, channels, data, THUMB_LONG)
+}
+
+/// The canvas preview of a scan: shown while the zoom is small enough that it looks the same as the scan.
+pub fn preview(w: u32, h: u32, channels: u8, data: &[u8]) -> Thumb {
+    scaled(w, h, channels, data, PREVIEW_LONG)
+}
+
+/// Averages the scan down to `limit` pixels on the long side (never enlarged). `data` has `channels`
+/// bytes per pixel, rows top to bottom. A picture with too little data gives a white picture.
+fn scaled(w: u32, h: u32, channels: u8, data: &[u8], limit: usize) -> Thumb {
     let (sw, sh, ch) = (w as usize, h as usize, usize::from(channels));
     let long = sw.max(sh).max(1);
-    let side = LONG.min(long);
+    let side = limit.min(long);
     let tw = (sw * side / long).max(1);
     let th = (sh * side / long).max(1);
     let mut rgba = vec![255u8; tw * th * 4];
