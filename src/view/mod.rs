@@ -1,0 +1,5 @@
+//! The canvas: the view (pan, zoom), drawing the pieces, mouse and keys.
+
+pub mod camera;
+pub mod canvas;
+pub mod gpu;

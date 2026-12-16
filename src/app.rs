@@ -10,10 +10,12 @@ use crate::model::grid::MAX_SCANS;
 use crate::model::sheet::Sheet;
 use crate::ui::sidebar::{Action, Status, Tone};
 use crate::ui::{confirm, header, sidebar, stage};
+use crate::view::canvas::Canvas;
 
 pub struct App {
     sidebar: sidebar::Sidebar,
     sheet: Sheet,
+    canvas: Canvas,
     loader: Loader,
     /// Scans of the running load, added to the sheet together when it is done.
     pending: Vec<(String, Scan)>,
@@ -28,6 +30,7 @@ impl App {
         Self {
             sidebar: sidebar::Sidebar::new(),
             sheet: Sheet::new(),
+            canvas: Canvas::new(),
             loader: Loader::new(),
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
@@ -88,7 +91,9 @@ impl App {
         parts.extend(scans.iter().flat_map(|(_, scan)| scan.notes.iter().cloned()));
         let bad = problems.len();
         parts.extend(problems);
+        let first = self.sheet.pieces.is_empty();
         self.sheet.add_many(scans);
+        self.canvas.fit_wanted |= first && !self.sheet.pieces.is_empty();
         let tone = if skipped > 0 || bad > 0 { Tone::Bad } else { Tone::Ok };
         self.say(parts.join(" "), tone);
     }
@@ -100,7 +105,9 @@ impl App {
         };
         let mut parts = vec![format!("Loaded {name}.")];
         parts.extend(scan.notes.iter().cloned());
+        let first = self.sheet.pieces.is_empty();
         if self.sheet.add_at(name, scan, row, col) {
+            self.canvas.fit_wanted |= first;
             self.say(parts.join(" "), Tone::Ok);
         }
     }
@@ -124,6 +131,7 @@ impl App {
             Action::ResetLayout => {
                 if !self.sheet.pieces.is_empty() {
                     self.sheet.reset_layout();
+                    self.canvas.fit_wanted = true;
                     self.say("Layout reset to the grid with the assumed overlap.", Tone::Plain);
                 }
             }
@@ -168,7 +176,7 @@ impl eframe::App for App {
         // order matters: the header spans the window, the sidebar takes the left of what is under it
         header::show(ui);
         let action = self.sidebar.show(ui, &mut self.sheet, &self.status);
-        let clicked = stage::show(ui, self.sheet.pieces.is_empty());
+        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, !self.confirming);
         if let Some(action) = action {
             self.act(&ctx, action);
         }

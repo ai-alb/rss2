@@ -1,27 +1,50 @@
-//! The canvas area. With no scans loaded it shows the drop card; the canvas itself is not ported yet.
+//! The stage: the canvas with the view toolbar and zoom line on top. With no scans loaded it shows the drop card.
 
 use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Shape, Stroke};
 
-use super::{glyph, theme};
+use super::{glyph, theme, toolbar};
+use crate::model::sheet::Sheet;
+use crate::view::canvas::Canvas;
 
 const CARD: egui::Vec2 = vec2(440.0, 200.0);
 const RADIUS: f32 = 16.0;
 
-/// Shows the drop card while the sheet is empty. Returns true when the card was clicked.
-pub fn show(ui: &mut egui::Ui, empty: bool) -> bool {
+/// Shows the stage. Returns true when the drop card was clicked. `enabled` is false while a question is open.
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool) -> bool {
     let mut clicked = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-        if !empty {
-            return;
-        }
         let area = ui.max_rect();
-        let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));
-        drop_card(ui.painter(), card);
-        let response = ui.interact(card, ui.make_persistent_id("drop card"), Sense::click());
-        clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
+        let ppp = f64::from(ui.ctx().pixels_per_point());
+        if sheet.pieces.is_empty() {
+            let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));
+            drop_card(ui.painter(), card);
+            let response = ui.interact(card, ui.make_persistent_id("drop card"), Sense::click());
+            clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
+        } else {
+            canvas.show(ui, area, sheet, enabled);
+        }
+        let (w, h) = (f64::from(area.width()), f64::from(area.height()));
+        match toolbar::show(ui.ctx(), area, &mut canvas.mode, &mut canvas.outlines) {
+            Some(toolbar::Tool::Fit) => canvas.fit(sheet, area, ppp),
+            Some(toolbar::Tool::ZoomOut) => canvas.view.zoom_at(w / 2.0, h / 2.0, 0.8, ppp),
+            Some(toolbar::Tool::ZoomIn) => canvas.view.zoom_at(w / 2.0, h / 2.0, 1.25, ppp),
+            Some(toolbar::Tool::Actual) => canvas.view.actual(w / 2.0, h / 2.0, ppp),
+            None => {}
+        }
+        toolbar::hud(&ui.painter_at(area), area, &hud_text(canvas, sheet, ppp));
     });
     clicked
+}
+
+/// Html `#hud`: the zoom and the size of the output canvas.
+fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
+    let digits = if canvas.view.pixels(ppp) < 0.1 { 1 } else { 0 };
+    let mut text = format!("zoom {:.digits$} %", canvas.view.percent(ppp));
+    if let Some(b) = sheet.bounds() {
+        text.push_str(&format!(" \u{b7} canvas {} \u{d7} {} px", b.w().ceil(), b.h().ceil()));
+    }
+    text
 }
 
 fn drop_card(painter: &egui::Painter, card: Rect) {

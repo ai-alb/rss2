@@ -5,6 +5,7 @@ mod io;
 mod load;
 mod model;
 mod ui;
+mod view;
 
 use eframe::egui;
 
@@ -19,6 +20,15 @@ fn main() -> eframe::Result {
     // DX12 only: the other wgpu backends are not compiled in (Cargo.toml)
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(c) = &mut wgpu_cfg.wgpu_setup {
         c.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        // egui asks for 8192 px textures; scans can be taller, so ask for what the card can do
+        c.device_descriptor = std::sync::Arc::new(|adapter: &eframe::wgpu::Adapter| eframe::wgpu::DeviceDescriptor {
+            label: Some("rsst device"),
+            required_limits: eframe::wgpu::Limits {
+                max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
     }
     let opts = eframe::NativeOptions { viewport: vb, wgpu_options: wgpu_cfg, ..Default::default() };
     eframe::run_native(
@@ -26,6 +36,7 @@ fn main() -> eframe::Result {
         opts,
         Box::new(|cc| {
             ui::theme::apply(&cc.egui_ctx);
+            view::gpu::install(cc);
             Ok(Box::new(app::App::new()))
         }),
     )
