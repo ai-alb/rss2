@@ -10,6 +10,7 @@ use std::thread;
 use eframe::egui;
 
 use super::gray::Cache;
+use super::joint::solve;
 use super::one::{Fail, Found, Run};
 use super::{near_anchors, overlap, Params};
 use crate::io::decode::Scan;
@@ -191,5 +192,29 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, send: &dyn Fn(Event)) -> Result<()
             _ => {}
         }
     }
-    Ok(())
+    joint(run, &mut done, send)
+}
+
+/// Html `jointPolish` (4544): all placed pieces move together, the first stays. Kept only when it
+/// clearly fits better; a cancel keeps what the refine round gave.
+fn joint(run: &mut Run, done: &mut [Piece], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+    if !(3..=12).contains(&done.len()) {
+        return Ok(());
+    }
+    (run.say)("Joint sub-pixel polish".to_string());
+    match solve(run, done) {
+        Ok(Some(poses)) => {
+            for (p, pose) in done.iter_mut().zip(poses).skip(1) {
+                (p.x, p.y, p.rot) = (pose.x, pose.y, pose.th.to_degrees());
+                send(placed(p));
+            }
+            Ok(())
+        }
+        Ok(None) => Ok(()),
+        Err(Fail::Cancelled) => Err(Cancelled),
+        Err(Fail::Why(why)) => {
+            send(Event::Failed(format!("Joint polish skipped: {why}.")));
+            Ok(())
+        }
+    }
 }

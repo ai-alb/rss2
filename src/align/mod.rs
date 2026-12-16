@@ -1,8 +1,10 @@
 //! Auto-align (html 1075-1763, 4510-4553): coarse-to-fine search of x, y and tilt against the
-//! neighbouring pieces, then a sub-pixel polish. CPU only.
+//! neighbouring pieces, then a sub-pixel polish, then a joint polish of all pieces. CPU only.
 
 mod gray;
 pub mod job;
+mod joint;
+mod lin;
 mod one;
 mod polish;
 mod search;
