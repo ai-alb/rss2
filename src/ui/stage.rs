@@ -18,7 +18,7 @@ pub fn show(ui: &mut egui::Ui, empty: bool) -> bool {
         let area = ui.max_rect();
         let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));
         drop_card(ui.painter(), card);
-        let response = ui.interact(card, ui.id().with("drop card"), Sense::click());
+        let response = ui.interact(card, ui.make_persistent_id("drop card"), Sense::click());
         clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
     });
     clicked
@@ -40,7 +40,7 @@ fn drop_card(painter: &egui::Painter, card: Rect) {
 }
 
 /// Closed path round a rounded rectangle, for the dashed border.
-fn rounded_outline(r: Rect, radius: f32) -> Vec<Pos2> {
+pub(super) fn rounded_outline(r: Rect, radius: f32) -> Vec<Pos2> {
     const STEPS: u8 = 8;
     // corner centres clockwise from the top right, each with the angle its arc starts at
     let corners = [

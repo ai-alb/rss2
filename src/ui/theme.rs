@@ -13,9 +13,26 @@ pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xeb, 0xf0);
 pub const MUTED: Color32 = Color32::from_rgb(0x98, 0xa2, 0xb0);
 pub const ACCENT: Color32 = Color32::from_rgb(0x25, 0x63, 0xeb);
 pub const ACCENT_TEXT: Color32 = Color32::from_rgb(0x7a, 0xa7, 0xff);
+pub const SURF3: Color32 = Color32::from_rgb(0x24, 0x2d, 0x38);
+pub const WARN: Color32 = Color32::from_rgb(0xf0, 0xb4, 0x55);
+pub const ERR: Color32 = Color32::from_rgb(0xff, 0x8a, 0x85);
+pub const OK: Color32 = Color32::from_rgb(0x5d, 0xd3, 0x9e);
 pub const STAGE: Color32 = Color32::from_rgb(0x0b, 0x0e, 0x12);
 
 const SEMIBOLD: &str = "semibold";
+
+/// `a` at `t` (0 to 1) over `b`, like the html's `color-mix(in srgb, a t%, b)`.
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let f = |x: u8, y: u8| (f32::from(x) * t + f32::from(y) * (1.0 - t)).round() as u8;
+    let (a, b) = (a.to_array(), b.to_array());
+    Color32::from_rgb(f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2]))
+}
+
+/// The colour with this opacity (0 to 1).
+pub fn fade(c: Color32, opacity: f32) -> Color32 {
+    let [r, g, b, _] = c.to_array();
+    Color32::from_rgba_unmultiplied(r, g, b, (opacity * 255.0).round() as u8)
+}
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)

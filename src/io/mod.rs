@@ -5,3 +5,4 @@
 
 pub mod decode;
 mod orient;
+pub mod thumb;

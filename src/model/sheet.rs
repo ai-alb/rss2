@@ -15,12 +15,14 @@ pub struct Sheet {
     pub cols: usize,
     /// Overlap in percent that the grid layout assumes between neighbours.
     pub overlap: f64,
+    /// The selected piece.
+    pub sel: Option<u32>,
     next_id: u32,
 }
 
 impl Sheet {
     pub fn new() -> Self {
-        Self { pieces: Vec::new(), images: HashMap::new(), rows: 1, cols: 2, overlap: 10.0, next_id: 1 }
+        Self { pieces: Vec::new(), images: HashMap::new(), rows: 1, cols: 2, overlap: 10.0, sel: None, next_id: 1 }
     }
 
     /// How many more scans fit.
@@ -51,6 +53,7 @@ impl Sheet {
                 p.laid = (x, y);
             }
             self.images.insert(id, Arc::new(scan));
+            self.sel = Some(id);
         }
         let (rows, cols) = grid::trimmed(&self.pieces);
         self.rows = rows;

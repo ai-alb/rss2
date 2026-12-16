@@ -10,6 +10,7 @@ use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_jpeg::JpegDecoder;
 
 use super::orient;
+use super::thumb::{self, Thumb};
 
 /// Largest decoded picture in bytes: a corrupt header must not eat all memory.
 const MAX_BYTES: usize = 4 << 30;
@@ -21,6 +22,8 @@ pub struct Scan {
     /// 1 = grey, 3 = RGB. One byte per channel, rows top to bottom.
     pub channels: u8,
     pub data: Vec<u8>,
+    /// Small preview for the grid map.
+    pub thumb: Thumb,
     /// Things to tell the user.
     pub notes: Vec<String>,
 }
@@ -60,7 +63,8 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let frame = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
     let px = frame.width as usize * frame.height as usize;
     let (data, channels) = to_8bit(buf, frame.color_type, frame.bit_depth, px)?;
-    Ok(Scan { w: frame.width, h: frame.height, channels, data, notes })
+    let thumb = thumb::make(frame.width, frame.height, channels, &data);
+    Ok(Scan { w: frame.width, h: frame.height, channels, data, thumb, notes })
 }
 
 /// 16 bit to 8 bit with rounding, alpha laid over white. Returns the pixels and their channel count.
@@ -132,7 +136,8 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
 
     let channels = space.num_components();
     let (data, w, h) = orient::apply(data, usize::from(info.width), usize::from(info.height), channels, orientation);
-    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, notes })
+    let thumb = thumb::make(w as u32, h as u32, channels as u8, &data);
+    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, thumb, notes })
 }
 
 /// Hypothesis, not proven: an sRGB profile names itself "sRGB" in its description.

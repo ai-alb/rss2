@@ -8,6 +8,7 @@ use crate::io::decode::Scan;
 use crate::load::{Event, Loader};
 use crate::model::grid::MAX_SCANS;
 use crate::model::sheet::Sheet;
+use crate::ui::sidebar::{Status, Tone};
 use crate::ui::{header, sidebar, stage};
 
 pub struct App {
@@ -17,7 +18,7 @@ pub struct App {
     /// Scans of the running load, added to the sheet together when it is done.
     pending: Vec<(String, Scan)>,
     /// The line under the Scans card.
-    status: String,
+    status: Status,
 }
 
 impl App {
@@ -27,19 +28,19 @@ impl App {
             sheet: Sheet::new(),
             loader: Loader::new(),
             pending: Vec::new(),
-            status: String::new(),
+            status: Status { text: String::new(), tone: Tone::Plain },
         }
     }
 
     /// Starts a load: `paths` are dropped files, `None` opens the file dialog.
     fn start(&mut self, ctx: &egui::Context, paths: Option<Vec<PathBuf>>) {
         if self.loader.busy() {
-            self.status = "Still loading the previous scans...".to_string();
+            self.status = Status { text: "Still loading the previous scans...".to_string(), tone: Tone::Plain };
             return;
         }
         let room = self.sheet.room();
         if room == 0 {
-            self.status = format!("The sheet already holds {MAX_SCANS} scans. Remove some first.");
+            self.status = Status { text: format!("The sheet already holds {MAX_SCANS} scans. Remove some first."), tone: Tone::Bad };
             return;
         }
         match paths {
@@ -50,7 +51,7 @@ impl App {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Working(text) => self.status = text,
+            Event::Working(text) => self.status = Status { text, tone: Tone::Plain },
             Event::Scan(name, scan) => self.pending.push((name, scan)),
             Event::Done { skipped, problems } => {
                 let scans = std::mem::take(&mut self.pending);
@@ -63,9 +64,11 @@ impl App {
                     parts.push(format!("{skipped} skipped (max {MAX_SCANS} scans)."));
                 }
                 parts.extend(scans.iter().flat_map(|(_, scan)| scan.notes.iter().cloned()));
+                let bad = problems.len();
                 parts.extend(problems);
                 self.sheet.add_many(scans);
-                self.status = parts.join(" ");
+                let tone = if skipped > 0 || bad > 0 { Tone::Bad } else { Tone::Ok };
+                self.status = Status { text: parts.join(" "), tone };
             }
         }
     }
@@ -84,7 +87,7 @@ impl eframe::App for App {
 
         // order matters: the header spans the window, the sidebar takes the left of what is under it
         header::show(ui);
-        let add = self.sidebar.show(ui, &self.status, self.sheet.pieces.len());
+        let add = self.sidebar.show(ui, &mut self.sheet, &self.status);
         let clicked = stage::show(ui, self.sheet.pieces.is_empty());
         if add || clicked {
             self.start(&ctx, None);
