@@ -138,13 +138,12 @@ pub fn run(
         let (cx, cy) = p.image_centre();
         p.rot = f64::from(theta) + (p.rot - 90.0 * (p.rot / 90.0).round());
         p.set_image_centre(cx, cy);
-        // no crop found: the piece keeps the one it has
-        if let Some(cut) = planned {
-            if !whole || nodes[k].page.found {
-                p.recrop(cut);
-            } else {
+        // the old crop always goes; one with no page edge behind it comes back only after the alignment
+        match planned {
+            Some(cut) if !whole || nodes[k].page.found => p.recrop(cut),
+            cut => {
                 p.recrop(Crop::default());
-                later.push((p.id, cut));
+                later.extend(cut.map(|c| (p.id, c)));
             }
         }
         p.score = None;
