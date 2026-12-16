@@ -1,4 +1,4 @@
-//! The application state and the frame layout: header, sidebar, stage.
+//! The application state and the frame layout: sidebar, stage.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
 use crate::ui::piece::PieceAction;
 use crate::ui::sidebar::{Action, Status, Tone};
-use crate::ui::{confirm, cursor, header, sidebar, stage};
+use crate::ui::{confirm, cursor, sidebar, stage};
 use crate::view::canvas::Canvas;
 
 pub struct App {
@@ -433,8 +433,7 @@ impl eframe::App for App {
             self.undo();
         }
 
-        // order matters: the header spans the window, the sidebar takes the left of what is under it
-        header::show(ui);
+        // order matters: the sidebar takes the left of the window, the stage gets what is left
         let aligning = self.aligner.busy().then_some(self.aligner.doing.as_str());
         let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy(), aligning };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);

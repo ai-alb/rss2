@@ -4,7 +4,6 @@ pub mod cursor;
 pub mod export_card;
 pub mod glyph;
 pub mod gridmap;
-pub mod header;
 pub mod piece;
 pub mod sidebar;
 pub mod stage;
