@@ -28,7 +28,7 @@ pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bo
         .corner_radius(12)
         .inner_margin(5)
         .shadow(shadow);
-    egui::Area::new(egui::Id::new("view toolbar"))
+    egui::Area::new(egui::Id::unique("view toolbar"))
         .order(egui::Order::Foreground)
         .fixed_pos(stage.min + vec2(12.0, 12.0))
         .show(ctx, |ui| {
