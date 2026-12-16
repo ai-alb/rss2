@@ -1,5 +1,7 @@
 //! Upright, cropped pixels of one piece (html `sbPieceData` 1887) and the ways to read them.
 
+use std::thread;
+
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
 
@@ -71,38 +73,46 @@ fn area_scale(scan: &Scan, l: usize, t: usize, (cw, ch): (usize, usize), (dw, dh
     let cols = spans(cw, dw);
     let rows = spans(ch, dh);
     let mut out = vec![0u8; dw * dh * 3];
-    let mut line = vec![0f32; cw * 3];
-    for (y, (first, weights)) in rows.iter().enumerate() {
-        line.fill(0.0);
-        for (j, &wj) in weights.iter().enumerate() {
-            let src = row(scan, l, t + first + j, cw);
-            if scan.channels == 3 {
-                for (acc, &v) in line.iter_mut().zip(src) {
-                    *acc += wj * f32::from(v);
+    // no output row depends on another: one band of rows per core
+    let band = dh.div_ceil(thread::available_parallelism().map_or(2, usize::from)).max(1);
+    thread::scope(|scope| {
+        for (part, rows) in out.chunks_mut(band * dw * 3).zip(rows.chunks(band)) {
+            let cols = &cols;
+            scope.spawn(move || {
+                let mut line = vec![0f32; cw * 3];
+                for (out, (first, weights)) in part.chunks_exact_mut(dw * 3).zip(rows) {
+                    line.fill(0.0);
+                    for (j, &wj) in weights.iter().enumerate() {
+                        let src = row(scan, l, t + first + j, cw);
+                        if scan.channels == 3 {
+                            for (acc, &v) in line.iter_mut().zip(src) {
+                                *acc += wj * f32::from(v);
+                            }
+                        } else {
+                            for (i, &v) in src.iter().enumerate() {
+                                let v = wj * f32::from(v);
+                                line[i * 3] += v;
+                                line[i * 3 + 1] += v;
+                                line[i * 3 + 2] += v;
+                            }
+                        }
+                    }
+                    for (o, (start, ws)) in out.chunks_exact_mut(3).zip(cols) {
+                        let mut sum = [0f32; 3];
+                        for (i, &wi) in ws.iter().enumerate() {
+                            let at = (start + i) * 3;
+                            sum[0] += wi * line[at];
+                            sum[1] += wi * line[at + 1];
+                            sum[2] += wi * line[at + 2];
+                        }
+                        o[0] = byte(sum[0]);
+                        o[1] = byte(sum[1]);
+                        o[2] = byte(sum[2]);
+                    }
                 }
-            } else {
-                for (i, &v) in src.iter().enumerate() {
-                    let v = wj * f32::from(v);
-                    line[i * 3] += v;
-                    line[i * 3 + 1] += v;
-                    line[i * 3 + 2] += v;
-                }
-            }
+            });
         }
-        for (x, (start, ws)) in cols.iter().enumerate() {
-            let mut sum = [0f32; 3];
-            for (i, &wi) in ws.iter().enumerate() {
-                let at = (start + i) * 3;
-                sum[0] += wi * line[at];
-                sum[1] += wi * line[at + 1];
-                sum[2] += wi * line[at + 2];
-            }
-            let o = (y * dw + x) * 3;
-            out[o] = byte(sum[0]);
-            out[o + 1] = byte(sum[1]);
-            out[o + 2] = byte(sum[2]);
-        }
-    }
+    });
     out
 }
 
