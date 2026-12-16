@@ -19,6 +19,8 @@ const LABEL_HEIGHT: f32 = 17.0;
 
 pub struct GridMap {
     textures: HashMap<u32, egui::TextureHandle>,
+    /// Where each cell was drawn, to find the one files are dropped on.
+    cells: Vec<(Rect, (usize, usize))>,
 }
 
 /// What was clicked in the map.
@@ -35,15 +37,26 @@ struct Look {
     warn: bool,
     hidden: bool,
     hovered: bool,
+    /// Files are being dragged over it.
+    over: bool,
 }
 
 impl GridMap {
     pub fn new() -> Self {
-        Self { textures: HashMap::new() }
+        Self { textures: HashMap::new(), cells: Vec::new() }
     }
 
-    /// Draws the map. Returns the cell that was clicked.
-    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &Sheet) -> Option<Click> {
+    pub fn forget_cells(&mut self) {
+        self.cells.clear();
+    }
+
+    /// The cell (row, column) at a window position.
+    pub fn cell_at(&self, pos: egui::Pos2) -> Option<(usize, usize)> {
+        self.cells.iter().find(|(rect, _)| rect.contains(pos)).map(|&(_, cell)| cell)
+    }
+
+    /// Draws the map. Returns the cell that was clicked. `drag` is where files are being dragged.
+    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &Sheet, drag: Option<egui::Pos2>) -> Option<Click> {
         self.textures.retain(|id, _| sheet.images.contains_key(id));
         let rows = sheet.rows.max(1);
         let cols = sheet.cols.max(1);
@@ -59,6 +72,10 @@ impl GridMap {
                 let rect = Rect::from_min_size(area.min + vec2(c as f32 * (width + GAP), r as f32 * (cell.y + GAP)), cell);
                 let piece = sheet.pieces.iter().find(|p| p.row == r && p.col == c);
                 let response = ui.interact(rect, ui.make_persistent_id(("cell", r, c)), Sense::click());
+                let seen = rect.intersect(ui.clip_rect());
+                if seen.is_positive() {
+                    self.cells.push((seen, (r, c)));
+                }
                 let (clicked, hovered) = (response.clicked(), response.hovered());
                 let name = format!("R{}C{}", r + 1, c + 1);
                 let thumb = piece.and_then(|p| {
@@ -77,10 +94,11 @@ impl GridMap {
                     warn: piece.is_some_and(|p| p.warn),
                     hidden: piece.is_some_and(|p| !p.visible),
                     hovered,
+                    over: drag.is_some_and(|d| seen.contains(d)),
                 };
                 let label = if look.warn { format!("\u{26a0} {name}") } else { name.clone() };
                 paint_cell(ui, rect, label, thumb, &look);
-                let title = piece.map_or_else(|| format!("Empty cell {name} \u{b7} click to add an image"), |p| p.name.clone());
+                let title = piece.map_or_else(|| format!("Empty cell {name} \u{b7} click or drop an image to add"), |p| p.name.clone());
                 let _ = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(title);
                 if clicked {
                     picked = Some(piece.map_or(Click::Empty(r, c), |p| Click::Piece(p.id)));
@@ -94,8 +112,14 @@ impl GridMap {
 fn paint_cell(ui: &egui::Ui, rect: Rect, label: String, thumb: Option<(egui::TextureId, egui::Vec2, &Piece)>, look: &Look) {
     let painter = ui.painter();
     // an empty cell is drawn at 75 % opacity until the pointer is over it
-    let opacity = if look.has || look.hovered { 1.0 } else { 0.75 };
-    let fill = if look.hovered { theme::SURF3 } else { theme::SURF2 };
+    let opacity = if look.has || look.hovered || look.over { 1.0 } else { 0.75 };
+    let fill = if look.over {
+        theme::mix(theme::ACCENT, theme::SURF, 0.16)
+    } else if look.hovered {
+        theme::SURF3
+    } else {
+        theme::SURF2
+    };
     painter.rect_filled(rect, RADIUS, theme::fade(fill, opacity));
     let marked = look.selected || look.warn;
     let border = if marked { 2.0 } else { 1.0 };
@@ -105,16 +129,17 @@ fn paint_cell(ui: &egui::Ui, rect: Rect, label: String, thumb: Option<(egui::Tex
     }
 
     if marked {
-        let colour = if look.warn { theme::WARN } else { theme::ACCENT_TEXT };
+        let colour = if look.warn && !look.over { theme::WARN } else { theme::ACCENT_TEXT };
         painter.rect_stroke(rect, RADIUS, Stroke::new(2.0, colour), StrokeKind::Inside);
         if look.selected {
             // html: box-shadow 0 0 0 1px
             painter.rect_stroke(rect, RADIUS, Stroke::new(1.0, theme::ACCENT_TEXT), StrokeKind::Outside);
         }
     } else if look.has {
-        painter.rect_stroke(rect, RADIUS, Stroke::new(1.0, theme::LINE2), StrokeKind::Inside);
+        let colour = if look.over { theme::ACCENT_TEXT } else { theme::LINE2 };
+        painter.rect_stroke(rect, RADIUS, Stroke::new(1.0, colour), StrokeKind::Inside);
     } else {
-        let colour = if look.hovered { theme::ACCENT_TEXT } else { theme::fade(theme::LINE2, opacity) };
+        let colour = if look.hovered || look.over { theme::ACCENT_TEXT } else { theme::fade(theme::LINE2, opacity) };
         let outline = stage::rounded_outline(rect.shrink(0.5), RADIUS);
         painter.extend(Shape::dashed_line(&outline, Stroke::new(1.0, colour), 3.0, 3.0));
     }

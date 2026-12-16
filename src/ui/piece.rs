@@ -1,14 +1,17 @@
-//! The Selected piece card (html 220-258). Crop fields and Replace come with the next part.
+//! The Selected piece card (html 220-258).
 
 use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, StrokeKind, UiBuilder};
 
 use super::sidebar::{self, Action};
 use super::{glyph, theme};
+use crate::model::crop::Side;
 use crate::model::sheet::Sheet;
 
 const CONTROL: f32 = 34.0;
 const LABEL: f32 = 15.0;
 const GAP: f32 = 8.0;
+/// Width of the Visible checkbox with its text.
+const CHECK: f32 = 72.0;
 
 /// What the card asks for; all of it applies to the selected piece.
 pub enum PieceAction {
@@ -20,9 +23,16 @@ pub enum PieceAction {
     Stack(bool),
     Visible(bool),
     Remove,
+    /// Start or end cropping with the mouse.
+    CropMode,
+    CropReset,
+    /// Copy this piece's crop to all others.
+    CropAll,
+    /// Pick another image for this piece.
+    Replace,
 }
 
-pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, action: &mut Option<Action>) {
     // widgets are per piece, so half typed text never carries over to another one
     ui.push_id(id, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -30,6 +40,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, action: &mut Option<A
             return;
         };
         let (row, col, x, y, rot, visible) = (p.row, p.col, p.x, p.y, p.rot, p.visible);
+        let crop = p.crop;
 
         let cells = labelled(ui, &["Row", "Column"]);
         let new_row = pick(ui, cells[0], "row", row, sheet.rows);
@@ -50,27 +61,69 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, action: &mut Option<A
         }
 
         let turns = columns(ui, 4);
-        if button(ui, turns[0], glyph::Glyph::RotL, "90\u{b0}", "Rotate this piece 90\u{b0} anticlockwise.") {
+        if button(ui, turns[0], Some(glyph::Glyph::RotL), "90\u{b0}", false, "Rotate this piece 90\u{b0} anticlockwise.") {
             *action = Some(Action::Piece(PieceAction::Turn(-90.0)));
         }
-        if button(ui, turns[1], glyph::Glyph::RotR, "90\u{b0}", "Rotate this piece 90\u{b0} clockwise.") {
+        if button(ui, turns[1], Some(glyph::Glyph::RotR), "90\u{b0}", false, "Rotate this piece 90\u{b0} clockwise.") {
             *action = Some(Action::Piece(PieceAction::Turn(90.0)));
         }
         let tip = "Bring this piece to the front: where pieces overlap, the top piece wins.";
-        if button(ui, turns[2], glyph::Glyph::Front, "Front", tip) {
+        if button(ui, turns[2], Some(glyph::Glyph::Front), "Front", false, tip) {
             *action = Some(Action::Piece(PieceAction::Stack(true)));
         }
-        if button(ui, turns[3], glyph::Glyph::Back, "Back", "Send this piece to the back.") {
+        if button(ui, turns[3], Some(glyph::Glyph::Back), "Back", false, "Send this piece to the back.") {
             *action = Some(Action::Piece(PieceAction::Stack(false)));
         }
 
-        let last = columns(ui, 2);
+        let sides = [
+            (["Crop left", "Crop top"], [(Side::Left, crop.l), (Side::Top, crop.t)]),
+            (["Crop right", "Crop bottom"], [(Side::Right, crop.r), (Side::Bottom, crop.b)]),
+        ];
+        for (labels, values) in sides {
+            let fields = labelled(ui, &labels);
+            for (rect, (side, value)) in fields.into_iter().zip(values) {
+                if let Some(v) = number(ui, rect, f64::from(value), 0, 1.0) {
+                    sheet.set_crop(id, side, v);
+                }
+            }
+        }
+
+        let cuts = columns(ui, 2);
+        let (icon, text) = if cropping {
+            (glyph::Glyph::Check, "Done cropping")
+        } else {
+            (glyph::Glyph::Scissors, "Crop with mouse")
+        };
+        let tip = "Drag the crop edges on the canvas (shortcut: C). Click again to finish.";
+        if button(ui, cuts[0], Some(icon), text, cropping, tip) {
+            *action = Some(Action::Piece(PieceAction::CropMode));
+        }
+        if button(ui, cuts[1], None, "Reset crop", false, "Remove the crop from this piece.") {
+            *action = Some(Action::Piece(PieceAction::CropReset));
+        }
+        let all = columns(ui, 1);
+        let tip = "Copy this piece\u{2019}s crop to every other piece.";
+        if button(ui, all[0], None, "Apply crop to all pieces", false, tip) {
+            *action = Some(Action::Piece(PieceAction::CropAll));
+        }
+
+        // html `.row`: the checkbox takes its own width, the two buttons share the rest
+        let width = ui.available_width();
+        let (line, _) = ui.allocate_exact_size(vec2(width, CONTROL), Sense::hover());
+        let check_rect = Rect::from_min_size(line.min, vec2(CHECK, CONTROL));
+        let each = (width - CHECK - GAP * 2.0) / 2.0;
+        let swap = Rect::from_min_size(pos2(check_rect.right() + GAP, line.top()), vec2(each, CONTROL));
+        let gone = Rect::from_min_size(pos2(swap.right() + GAP, line.top()), vec2(each, CONTROL));
         let mut shown = visible;
-        let check = ui.put(last[0], egui::Checkbox::new(&mut shown, "Visible"));
+        let check = ui.put(check_rect, egui::Checkbox::new(&mut shown, "Visible"));
         if check.on_hover_text("Untick to hide this piece from the canvas and the export.").changed() {
             *action = Some(Action::Piece(PieceAction::Visible(shown)));
         }
-        if sidebar::delete_button(ui, last[1], "Remove", true, "Remove this piece.") {
+        let tip = "Swap this piece\u{2019}s image for another file, keeping its place.";
+        if button(ui, swap, Some(glyph::Glyph::Image), "Replace image\u{2026}", false, tip) {
+            *action = Some(Action::Piece(PieceAction::Replace));
+        }
+        if sidebar::delete_button(ui, gone, "Remove", true, "Remove this piece.") {
             *action = Some(Action::Piece(PieceAction::Remove));
         }
     });
@@ -139,17 +192,26 @@ fn number(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize, speed: f64
     (changed && v.is_finite() && (v - shown).abs() > 0.1 / scale).then_some(v)
 }
 
-/// A plain button with an icon left of its text.
-fn button(ui: &mut egui::Ui, rect: Rect, icon: glyph::Glyph, text: &str, tip: &str) -> bool {
+/// A button with an optional icon left of its text. `on` = switched on (html `button.on`).
+fn button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, on: bool, tip: &str) -> bool {
     const ICON: f32 = 13.85;
     const SPACE: f32 = 5.0;
     let response = ui.interact(rect, ui.make_persistent_id(tip), Sense::click());
-    let fill = if response.hovered() { theme::SURF3 } else { theme::SURF2 };
+    let (fill, line, colour) = if on {
+        (theme::ACCENT, theme::ACCENT, egui::Color32::WHITE)
+    } else if response.hovered() {
+        (theme::SURF3, theme::LINE2, theme::TEXT)
+    } else {
+        (theme::SURF2, theme::LINE2, theme::TEXT)
+    };
     let painter = ui.painter();
-    painter.rect(rect, 8.0, fill, Stroke::new(1.0, theme::LINE2), StrokeKind::Inside);
-    let at = pos2(rect.center().x + (ICON + SPACE) / 2.0, rect.center().y);
-    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::regular(12.04), theme::TEXT);
-    let place = Rect::from_center_size(pos2(shown.left() - SPACE - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-    glyph::draw(painter, place, icon, theme::TEXT);
+    painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    let lead = if icon.is_some() { ICON + SPACE } else { 0.0 };
+    let at = pos2(rect.center().x + lead / 2.0, rect.center().y);
+    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::regular(12.04), colour);
+    if let Some(icon) = icon {
+        let place = Rect::from_center_size(pos2(shown.left() - SPACE - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
+        glyph::draw(painter, place, icon, colour);
+    }
     response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked()
 }

@@ -1,7 +1,9 @@
 //! One scan on the sheet.
 
+use super::crop::MIN_LEFT;
+
 /// Pixels cut from each side of the source image.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Crop {
     pub l: u32,
     pub t: u32,
@@ -109,10 +111,10 @@ impl Piece {
         self.rot = old.rot;
         self.visible = old.visible;
         self.laid = old.laid;
-        // the old crop stays only if at least 50 px are left of the new image
+        // the old crop stays only if at least `MIN_LEFT` px are left of the new image
         let c = old.crop;
-        let fits = u64::from(c.l) + u64::from(c.r) + 50 <= u64::from(self.w)
-            && u64::from(c.t) + u64::from(c.b) + 50 <= u64::from(self.h);
+        let fits = u64::from(c.l) + u64::from(c.r) + u64::from(MIN_LEFT) <= u64::from(self.w)
+            && u64::from(c.t) + u64::from(c.b) + u64::from(MIN_LEFT) <= u64::from(self.h);
         self.crop = if fits { c } else { Crop::default() };
     }
 }

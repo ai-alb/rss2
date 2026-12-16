@@ -16,6 +16,9 @@ pub enum Glyph {
     RotR,
     Front,
     Back,
+    Scissors,
+    Check,
+    Image,
 }
 
 /// Draws `glyph` filling `rect` (square), with the html's stroke width of 2 units in 24.
@@ -90,6 +93,30 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
             &[(12.00, 5.00), (12.00, 19.00)],
             &[(5.00, 12.00), (12.00, 19.00), (19.00, 12.00)],
         ],
+        Glyph::Scissors => &[
+            &[(20.0, 4.0), (8.12, 15.88)],
+            &[(14.47, 14.48), (20.0, 20.0)],
+            &[(8.12, 8.12), (12.0, 12.0)],
+        ],
+        Glyph::Check => &[&[(20.0, 6.0), (9.0, 17.0), (4.0, 12.0)]],
+        Glyph::Image => &[
+            &[
+                (5.0, 3.0),
+                (19.0, 3.0),
+                (20.41, 3.59),
+                (21.0, 5.0),
+                (21.0, 19.0),
+                (20.41, 20.41),
+                (19.0, 21.0),
+                (5.0, 21.0),
+                (3.59, 20.41),
+                (3.0, 19.0),
+                (3.0, 5.0),
+                (3.59, 3.59),
+                (5.0, 3.0),
+            ],
+            &[(21.0, 15.0), (16.0, 10.0), (5.0, 21.0)],
+        ],
         Glyph::Undo => &[
             &[(9.0, 14.0), (4.0, 9.0), (9.0, 4.0)],
             &[
@@ -110,5 +137,12 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
     }
     if matches!(glyph, Glyph::Target) {
         painter.circle_stroke(rect.center(), 10.0 * unit, stroke);
+    }
+    if matches!(glyph, Glyph::Scissors) {
+        painter.circle_stroke(at((6.0, 6.0)), 3.0 * unit, stroke);
+        painter.circle_stroke(at((6.0, 18.0)), 3.0 * unit, stroke);
+    }
+    if matches!(glyph, Glyph::Image) {
+        painter.circle_stroke(at((8.5, 8.5)), 1.5 * unit, stroke);
     }
 }

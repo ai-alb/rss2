@@ -7,7 +7,9 @@ use eframe::egui::{
 use eframe::egui_wgpu;
 
 use super::camera::View;
+use super::crop::{self, Edges};
 use super::gpu::{Draw, Frame};
+use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
 use crate::ui::theme;
 
@@ -33,6 +35,7 @@ pub enum Mode {
 enum Drag {
     Pan,
     Piece { id: u32, moved: bool },
+    Crop { id: u32, edges: Edges, moved: bool },
 }
 
 pub struct Canvas {
@@ -41,12 +44,37 @@ pub struct Canvas {
     pub outlines: bool,
     /// Fit the sheet into the stage at the next frame.
     pub fit_wanted: bool,
+    /// Crop with the mouse: the selected piece shows its whole image and its crop edges can be dragged.
+    pub cropping: bool,
     drag: Option<Drag>,
 }
 
 impl Canvas {
     pub fn new() -> Self {
-        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, drag: None }
+        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, cropping: false, drag: None }
+    }
+
+    /// True while the mouse holds something on the canvas.
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// Ends or starts cropping with the mouse. What a drag cropped so far stays.
+    pub fn set_cropping(&mut self, on: bool) {
+        self.cropping = on;
+        if !on && matches!(self.drag, Some(Drag::Crop { .. })) {
+            self.drag = None;
+        }
+    }
+
+    /// The crop edges of the selected piece under a stage position, while cropping.
+    fn crop_edges(&self, stage: Rect, sheet: &Sheet, pos: Pos2) -> Option<(u32, Edges)> {
+        if !self.cropping {
+            return None;
+        }
+        let p = sheet.selected()?;
+        let (x, y) = self.sheet_at(stage, pos);
+        crop::hit(p, x, y, crop::REACH / self.view.s).map(|edges| (p.id, edges))
     }
 
     /// Shows all visible pieces in the stage.
@@ -91,23 +119,27 @@ impl Canvas {
             let origin = ui.input(|i| i.pointer.press_origin());
             from_press = origin.and_then(|o| ui.input(|i| i.pointer.latest_pos()).map(|p| p - o));
             let primary = response.drag_started_by(PointerButton::Primary) && !space;
+            let edges = origin.filter(|_| primary).and_then(|o| self.crop_edges(stage, sheet, o));
             let hit = match origin {
-                Some(o) if primary => {
+                Some(o) if primary && edges.is_none() => {
                     let (x, y) = self.sheet_at(stage, o);
                     sheet.hit(x, y)
                 }
                 _ => None,
             };
-            self.drag = Some(match hit {
-                Some(id) => {
+            self.drag = Some(match (edges, hit) {
+                (Some((id, edges)), _) => Drag::Crop { id, edges, moved: false },
+                (None, Some(id)) => {
                     sheet.sel = Some(id);
                     Drag::Piece { id, moved: false }
                 }
-                None => Drag::Pan,
+                (None, None) => Drag::Pan,
             });
         } else if response.clicked_by(PointerButton::Primary) && !space {
             response.request_focus();
-            if let Some(pos) = response.interact_pointer_pos() {
+            // a click on a crop edge changes nothing, not even the selection
+            let pos = response.interact_pointer_pos().filter(|&o| self.crop_edges(stage, sheet, o).is_none());
+            if let Some(pos) = pos {
                 let (x, y) = self.sheet_at(stage, pos);
                 if let Some(id) = sheet.hit(x, y) {
                     sheet.sel = Some(id);
@@ -115,6 +147,7 @@ impl Canvas {
             }
         }
         if response.dragged() {
+            let pointer = ui.input(|i| i.pointer.latest_pos()).map(|p| self.sheet_at(stage, p));
             let delta = from_press.unwrap_or_else(|| response.drag_delta());
             let (dx, dy) = (f64::from(delta.x), f64::from(delta.y));
             match &mut self.drag {
@@ -137,16 +170,38 @@ impl Canvas {
                         }
                     }
                 }
+                Some(Drag::Crop { id, edges, moved }) => {
+                    let old = sheet.pieces.iter().find(|p| p.id == *id).cloned();
+                    if let (Some((x, y)), Some(old)) = (pointer, old) {
+                        let mut next = old.clone();
+                        edges.drag(&mut next, x, y);
+                        if next.crop != old.crop {
+                            // the undo step is taken at the first change, so a plain press adds none
+                            if !*moved {
+                                sheet.remember("crop");
+                                *moved = true;
+                            }
+                            if let Some(p) = sheet.piece_mut(*id) {
+                                *p = next;
+                            }
+                        }
+                    }
+                }
                 None => {}
             }
         }
         if response.drag_stopped() || (self.drag.is_some() && !ui.input(|i| i.pointer.any_down())) {
             self.drag = None;
         }
-        if self.drag.is_some() {
-            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        } else if response.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        let cursor = match &self.drag {
+            Some(Drag::Crop { edges, .. }) => Some(edges.cursor()),
+            Some(_) => Some(CursorIcon::Grabbing),
+            None => response.hover_pos().map(|pos| {
+                self.crop_edges(stage, sheet, pos).map_or(CursorIcon::Grab, |(_, edges)| edges.cursor())
+            }),
+        };
+        if let Some(cursor) = cursor {
+            ui.ctx().set_cursor_icon(cursor);
         }
     }
 
@@ -174,10 +229,18 @@ impl Canvas {
         self.view.zoom_at(f64::from(pos.x - stage.min.x), f64::from(pos.y - stage.min.y), factor, ppp);
     }
 
-    /// Html keys: arrows nudge, Q / E / A / D turn, [ ] pick a piece, F fits.
+    /// Html keys: arrows nudge, Q / E / A / D turn, [ ] pick a piece, C crops, Esc ends cropping, F fits.
     fn keys(&mut self, ui: &egui::Ui, stage: Rect, sheet: &mut Sheet, ppp: f64) {
-        // typing in a number field, or a mouse drag in progress (its undo step would be stale)
-        if ui.ctx().text_edit_focused() || self.drag.is_some() {
+        // typing in a number field
+        if ui.ctx().text_edit_focused() {
+            return;
+        }
+        // Esc works during a drag too
+        if self.cropping && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.set_cropping(false);
+        }
+        // a mouse drag in progress: its undo step would be stale
+        if self.drag.is_some() {
             return;
         }
         let m = ui.input(|i| i.modifiers);
@@ -221,6 +284,13 @@ impl Canvas {
         for _ in 0..presses(Key::OpenBracket) {
             sheet.select_step(-1);
         }
+        // once per press: a held key must not flicker the mode
+        let c_pressed = ui.input(|i| {
+            i.events.iter().any(|e| matches!(e, Event::Key { key: Key::C, pressed: true, repeat: false, .. }))
+        });
+        if c_pressed {
+            self.set_cropping(!self.cropping);
+        }
         if presses(Key::F) > 0 {
             self.fit(sheet, stage, ppp);
         }
@@ -245,11 +315,14 @@ impl Canvas {
         }
         let phys = view.pixels(ppp);
         let mut draws = Vec::new();
-        for p in sheet.pieces.iter().filter(|p| p.visible) {
+        // the piece being cropped shows its whole image, over all others
+        let cropped = sheet.selected().filter(|p| self.cropping && p.visible);
+        let rest = sheet.pieces.iter().filter(|p| p.visible && Some(p.id) != cropped.map(|c| c.id));
+        for (p, whole) in rest.map(|p| (p, false)).chain(cropped.map(|p| (p, true))) {
             let Some(scan) = sheet.images.get(&p.id) else {
                 continue;
             };
-            let pts = p.corners().map(|(x, y)| at(x, y));
+            let pts = shown_corners(p, whole).map(|(x, y)| at(x, y));
             // pieces fully off screen are not drawn
             if !Rect::from_points(&pts).intersects(stage) {
                 continue;
@@ -258,8 +331,9 @@ impl Canvas {
                 [(q.x - stage.min.x) / stage.width() * 2.0 - 1.0, 1.0 - (q.y - stage.min.y) / stage.height() * 2.0]
             });
             let (w, h) = (p.w as f32, p.h as f32);
-            let (l, t) = (p.crop.l as f32 / w, p.crop.t as f32 / h);
-            let (r, b) = (1.0 - p.crop.r as f32 / w, 1.0 - p.crop.b as f32 / h);
+            let cut = if whole { Default::default() } else { p.crop };
+            let (l, t) = (cut.l as f32 / w, cut.t as f32 / h);
+            let (r, b) = (1.0 - cut.r as f32 / w, 1.0 - cut.b as f32 / h);
             let uv = [[l, t], [r, t], [r, b], [l, b]];
             // the preview shows the same as the scan while the zoom is at or below its scale (html `ps`)
             let preview_scale = f64::from((PREVIEW / w.max(h)).min(1.0));
@@ -274,9 +348,21 @@ impl Canvas {
         }
         let alive = sheet.pieces.iter().map(|p| p.id).collect();
         painter.add(egui_wgpu::Callback::new_paint_callback(stage, Frame { draws, alive, multiply }));
+        if let Some(p) = cropped {
+            crop::overlay(&painter, p, &at);
+        }
         if self.outlines {
             outlines(&painter, stage, sheet, at);
         }
+    }
+}
+
+/// The corners of what is drawn of a piece: the whole image or the cropped part.
+fn shown_corners(p: &Piece, whole: bool) -> [(f64, f64); 4] {
+    if whole {
+        p.image_corners()
+    } else {
+        p.corners()
     }
 }
 

@@ -129,7 +129,8 @@ fn run(tx: &Sender<Event>, ctx: &egui::Context, mut paths: Vec<PathBuf>, target:
     send(Event::Done { target, skipped, problems });
 }
 
-fn is_scan(path: &Path) -> bool {
+/// True for the file types that can be loaded.
+pub fn is_scan(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))

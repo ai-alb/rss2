@@ -1,6 +1,6 @@
 [package]
 name = "rsst"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.92"
 
@@ -10,6 +10,10 @@ wgpu = { version = "30", default-features = false, features = ["dx12", "parking_
 png = { version = "0.18", default-features = false }
 zune-jpeg = "0.5.15"
 rfd = { version = "0.18.0", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# pointer position during file drags (ui/cursor.rs)
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 lto = "fat"

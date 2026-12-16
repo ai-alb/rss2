@@ -31,6 +31,15 @@ pub struct Status {
     pub tone: Tone,
 }
 
+/// What the sidebar shows besides the sheet.
+pub struct Look<'a> {
+    pub status: &'a Status,
+    /// Crop with the mouse is on.
+    pub cropping: bool,
+    /// Where files are being dragged over the window.
+    pub drag: Option<egui::Pos2>,
+}
+
 /// What the user asked for in the sidebar.
 pub enum Action {
     AddMany,
@@ -65,9 +74,16 @@ impl Sidebar {
         }
     }
 
+    /// The grid cell (row, column) at a window position, as last drawn.
+    pub fn cell_at(&self, pos: egui::Pos2) -> Option<(usize, usize)> {
+        self.map.cell_at(pos)
+    }
+
     /// Returns what was asked for this frame.
-    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &mut Sheet, status: &Status) -> Option<Action> {
+    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look) -> Option<Action> {
         let mut action = None;
+        // cells not drawn this frame (card closed, scrolled away) take no drops
+        self.map.forget_cells();
         let frame = egui::Frame::new().fill(theme::SURF).inner_margin(PADDING);
         egui::Panel::left("sidebar").exact_size(WIDTH).resizable(false).frame(frame).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -75,7 +91,7 @@ impl Sidebar {
                 for (i, card) in self.cards.iter_mut().enumerate() {
                     show_card(ui, card, "", |ui| {
                         if i == 0 {
-                            scans_body(ui, &mut self.map, sheet, status, &mut action);
+                            scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
                             align_body(ui, sheet, &mut action);
                         }
@@ -88,7 +104,7 @@ impl Sidebar {
                         }
                         self.had_piece = selected.is_some();
                         if let Some((id, meta)) = selected {
-                            show_card(ui, &mut self.piece, &meta, |ui| piece::body(ui, sheet, id, &mut action));
+                            show_card(ui, &mut self.piece, &meta, |ui| piece::body(ui, sheet, id, look.cropping, &mut action));
                         }
                     }
                 }
@@ -138,10 +154,10 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card, meta: &str, body: impl FnOnce(&
 }
 
 /// Html lines 203-218.
-fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, status: &Status, action: &mut Option<Action>) {
+fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Look, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
     add_row(ui, sheet, action);
-    match map.show(ui, sheet) {
+    match map.show(ui, sheet, look.drag) {
         Some(Click::Piece(id)) => sheet.sel = Some(id),
         Some(Click::Empty(row, col)) => *action = Some(Action::AddOne(row, col)),
         None => {}
@@ -149,6 +165,7 @@ fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, status: &
     reset_row(ui, action);
     flow(ui);
     ui.label(RichText::new("Drop scans anywhere, in any order.").size(10.64).color(theme::MUTED));
+    let status = look.status;
     if !status.text.is_empty() {
         let colour = match status.tone {
             Tone::Plain => theme::MUTED,

@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::crop::Side;
 use super::grid::{self, MAX_SCANS};
-use super::piece::{Bounds, Piece};
+use super::piece::{Bounds, Crop, Piece};
 use super::undo::History;
 use crate::io::decode::Scan;
 
@@ -114,6 +115,46 @@ impl Sheet {
         }
     }
 
+    /// Sets one side of the piece's crop; changes close together share one undo step.
+    pub fn set_crop(&mut self, id: u32, side: Side, value: f64) {
+        if !self.pieces.iter().any(|p| p.id == id) {
+            return;
+        }
+        self.remember_once(id, "crop", "crop");
+        if let Some(p) = self.piece_mut(id) {
+            p.set_crop_side(side, value);
+        }
+    }
+
+    pub fn reset_crop(&mut self, id: u32) {
+        if !self.pieces.iter().any(|p| p.id == id) {
+            return;
+        }
+        self.remember("reset crop");
+        if let Some(p) = self.piece_mut(id) {
+            p.recrop(Crop::default());
+        }
+    }
+
+    /// Copies the piece's crop to all others. False when there is no other piece.
+    pub fn apply_crop_all(&mut self, id: u32) -> bool {
+        let Some(crop) = self.pieces.iter().find(|p| p.id == id).map(|p| p.crop) else {
+            return false;
+        };
+        if self.pieces.len() < 2 {
+            return false;
+        }
+        self.remember("apply crop to all");
+        for p in self.pieces.iter_mut().filter(|p| p.id != id) {
+            p.recrop(Crop::default());
+            p.set_crop_side(Side::Left, f64::from(crop.l));
+            p.set_crop_side(Side::Right, f64::from(crop.r));
+            p.set_crop_side(Side::Top, f64::from(crop.t));
+            p.set_crop_side(Side::Bottom, f64::from(crop.b));
+        }
+        true
+    }
+
     /// Takes the piece off the sheet (undo brings it back). The first piece is selected next.
     pub fn remove(&mut self, id: u32) {
         if !self.pieces.iter().any(|p| p.id == id) {
@@ -208,9 +249,20 @@ impl Sheet {
         skipped
     }
 
-    /// Puts one scan into the empty cell (row, column). False when the cell is taken or the sheet is full.
+    /// The piece in the cell (row, column).
+    pub fn at_cell(&self, row: usize, col: usize) -> Option<&Piece> {
+        self.pieces.iter().find(|p| p.row == row && p.col == col)
+    }
+
+    /// Puts one scan into the cell (row, column). A piece already there gets the new image and keeps
+    /// its place. False when the cell is empty and the sheet is full.
     pub fn add_at(&mut self, name: String, scan: Scan, row: usize, col: usize) -> bool {
-        if self.room() == 0 || self.pieces.iter().any(|p| p.row == row && p.col == col) {
+        if let Some(at) = self.pieces.iter().position(|p| p.row == row && p.col == col) {
+            self.remember("replace image");
+            self.replace(at, name, scan);
+            return true;
+        }
+        if self.room() == 0 {
             return false;
         }
         self.remember("add scan");
@@ -218,6 +270,20 @@ impl Sheet {
         self.cols = self.cols.max(col + 1);
         self.place(name, scan, row, col);
         true
+    }
+
+    /// Swaps the image of the piece at `at` for this scan, at the same drawing position, and selects it.
+    fn replace(&mut self, at: usize, name: String, scan: Scan) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let old = &self.pieces[at];
+        let mut piece = Piece::new(id, name, scan.w, scan.h, old.row, old.col);
+        piece.inherit(old);
+        let gone = old.id;
+        self.images.remove(&gone);
+        self.pieces[at] = piece;
+        self.images.insert(id, Arc::new(scan));
+        self.sel = Some(id);
     }
 
     /// Adds the piece where the grid layout puts its cell, and selects it.

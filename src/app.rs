@@ -1,16 +1,17 @@
 //! The application state and the frame layout: header, sidebar, stage.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use eframe::egui;
 
 use crate::io::decode::Scan;
-use crate::load::{Event, Loader, Target};
+use crate::load::{self, Event, Loader, Target};
 use crate::model::grid::MAX_SCANS;
 use crate::model::sheet::Sheet;
 use crate::ui::piece::PieceAction;
 use crate::ui::sidebar::{Action, Status, Tone};
-use crate::ui::{confirm, header, sidebar, stage};
+use crate::ui::{confirm, cursor, header, sidebar, stage};
 use crate::view::canvas::Canvas;
 
 pub struct App {
@@ -51,7 +52,9 @@ impl App {
             return;
         }
         let room = self.sheet.room();
-        if room == 0 {
+        // replacing a piece needs no room
+        let replacing = cell.is_some_and(|(row, col)| self.sheet.at_cell(row, col).is_some());
+        if room == 0 && !replacing {
             self.say(format!("The sheet already holds {MAX_SCANS} scans. Remove some first."), Tone::Bad);
             return;
         }
@@ -60,6 +63,20 @@ impl App {
             Some(paths) => self.loader.load(ctx, target, paths),
             None => self.loader.pick(ctx, target),
         }
+    }
+
+    /// Files dropped on the window. One file on an empty grid cell goes into that cell, everything
+    /// else fills the free cells (html 596 and 1067-1073).
+    fn dropped(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
+        let cell = cursor::position(ctx).and_then(|p| self.sidebar.cell_at(p));
+        if let Some((row, col)) = cell {
+            let scans: Vec<PathBuf> = paths.iter().filter(|p| load::is_scan(p)).cloned().collect();
+            if scans.len() == 1 && self.sheet.at_cell(row, col).is_none() {
+                self.start(ctx, Some((row, col)), Some(scans));
+                return;
+            }
+        }
+        self.start(ctx, None, Some(paths));
     }
 
     fn handle(&mut self, event: Event) {
@@ -119,6 +136,11 @@ impl App {
             self.say("Still loading the previous scans...", Tone::Plain);
             return;
         }
+        // a drag on the canvas holds its own undo step
+        if self.canvas.dragging() {
+            return;
+        }
+        self.canvas.set_cropping(false);
         if let Some(label) = self.sheet.undo() {
             self.say(format!("Undid {label}."), Tone::Ok);
         }
@@ -142,11 +164,27 @@ impl App {
             }
             PieceAction::Visible(visible) => self.sheet.set_visible(id, visible),
             PieceAction::Remove => self.sheet.remove(id),
+            PieceAction::CropMode => self.canvas.set_cropping(!self.canvas.cropping),
+            PieceAction::CropReset => self.sheet.reset_crop(id),
+            PieceAction::CropAll => {
+                if self.sheet.apply_crop_all(id) {
+                    self.say("Crop applied to all pieces.", Tone::Ok);
+                } else {
+                    self.say("There is only one scan, so there is nothing to apply the crop to.", Tone::Plain);
+                }
+            }
+            // needs the window, so `act` does it
+            PieceAction::Replace => {}
         }
     }
 
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
+            Action::Piece(PieceAction::Replace) => {
+                if let Some(cell) = self.sheet.selected().map(|p| (p.row, p.col)) {
+                    self.start(ctx, Some(cell), None);
+                }
+            }
             Action::Piece(action) => self.act_piece(action),
             Action::Undo => self.undo(),
             Action::AddMany => self.start(ctx, None, None),
@@ -182,7 +220,13 @@ impl eframe::App for App {
         let dropped: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         // nothing is loaded while the question is open
         if !dropped.is_empty() && !self.confirming {
-            self.start(&ctx, None, Some(dropped));
+            self.dropped(&ctx, dropped);
+        }
+        // the grid cell under dragged files lights up; a drag sends no events while it moves
+        let hovering = !self.confirming && ui.input(|i| !i.raw.hovered_files.is_empty());
+        let drag = hovering.then(|| cursor::position(&ctx)).flatten();
+        if hovering {
+            ctx.request_repaint_after(Duration::from_millis(33));
         }
 
         // Ctrl+Z, unless a number is being typed or the question is open
@@ -198,7 +242,8 @@ impl eframe::App for App {
 
         // order matters: the header spans the window, the sidebar takes the left of what is under it
         header::show(ui);
-        let action = self.sidebar.show(ui, &mut self.sheet, &self.status);
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag };
+        let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, !self.confirming);
         if let Some(action) = action {
             self.act(&ctx, action);
@@ -212,6 +257,7 @@ impl eframe::App for App {
                 self.confirming = false;
                 if yes {
                     self.sheet.clear();
+                    self.canvas.set_cropping(false);
                     self.say(format!("Removed {count} scan(s)."), Tone::Ok);
                 }
             }
