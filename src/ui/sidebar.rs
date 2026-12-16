@@ -6,7 +6,7 @@ use super::{glyph, theme};
 
 const WIDTH: f32 = 360.0;
 const PADDING: i8 = 12;
-const HEADER: f32 = 40.0;
+const HEADER: f32 = 38.0;
 const RADIUS: u8 = 12;
 
 struct Card {
@@ -53,15 +53,15 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card) {
             ui.painter().rect_filled(row, RADIUS, theme::SURF2);
         }
         let painter = ui.painter();
-        let icon = Rect::from_center_size(pos2(row.left() + 20.0, row.center().y), vec2(15.0, 15.0));
+        let icon = Rect::from_center_size(pos2(row.left() + 20.0, row.center().y), vec2(14.0, 14.0));
         glyph::draw(painter, icon, card.icon, theme::ACCENT_TEXT);
         let text_at = pos2(icon.right() + 9.0, row.center().y);
-        painter.text(text_at, Align2::LEFT_CENTER, card.title, theme::semibold(14.0), theme::TEXT);
+        painter.text(text_at, Align2::LEFT_CENTER, card.title, theme::semibold(12.6), theme::TEXT);
 
         // chevron: points down when closed, up when open
         let c = pos2(row.right() - 19.0, row.center().y);
-        let dy = if card.open { -2.5 } else { 2.5 };
-        let points = vec![pos2(c.x - 4.0, c.y - dy), pos2(c.x, c.y + dy), pos2(c.x + 4.0, c.y - dy)];
+        let dy = if card.open { -1.6 } else { 1.6 };
+        let points = vec![pos2(c.x - 3.2, c.y - dy), pos2(c.x, c.y + dy), pos2(c.x + 3.2, c.y - dy)];
         painter.add(Shape::line(points, Stroke::new(1.5, theme::MUTED)));
 
         if response.clicked() {

@@ -4,7 +4,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Pos2, Rect, Shape, Stroke};
 
 use super::{glyph, theme};
 
-const CARD: egui::Vec2 = vec2(440.0, 196.0);
+const CARD: egui::Vec2 = vec2(440.0, 200.0);
 const RADIUS: f32 = 16.0;
 
 pub fn show(ui: &mut egui::Ui) {
@@ -21,13 +21,13 @@ fn drop_card(painter: &egui::Painter, card: Rect) {
     painter.extend(Shape::dashed_line(&outline, Stroke::new(2.0, theme::LINE2), 6.0, 4.0));
 
     let x = card.center().x;
-    let icon = Rect::from_center_size(pos2(x, card.top() + 70.0), vec2(44.0, 44.0));
+    let icon = Rect::from_center_size(pos2(x, card.top() + 72.0), vec2(44.0, 44.0));
     glyph::draw(painter, icon, glyph::Glyph::Upload, theme::ACCENT_TEXT);
     let line = |y: f32, text: &str, font, color| {
         painter.text(pos2(x, card.top() + y), Align2::CENTER_CENTER, text, font, color);
     };
-    line(118.0, "Drop your scans here", theme::semibold(18.0), theme::TEXT);
-    line(148.0, "or click to add scans · any order, any rotation", theme::regular(12.0), theme::MUTED);
+    line(113.0, "Drop your scans here", theme::semibold(15.4), theme::TEXT);
+    line(141.0, "or click to add scans · any order, any rotation", theme::regular(12.0), theme::MUTED);
 }
 
 /// Closed path round a rounded rectangle, for the dashed border.
