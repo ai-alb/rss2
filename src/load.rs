@@ -9,13 +9,22 @@ use eframe::egui;
 use crate::io::decode::{self, Scan};
 use crate::model::natsort;
 
+/// What a load fills.
+#[derive(Clone, Copy)]
+pub enum Target {
+    /// The empty cells in reading order, at most this many scans.
+    Many(usize),
+    /// One scan into the empty cell (row, column).
+    Cell(usize, usize),
+}
+
 pub enum Event {
     /// What the worker is doing now.
     Working(String),
     /// One decoded scan: file name and pixels.
     Scan(String, Scan),
     /// The worker is done. `problems` are messages for the user.
-    Done { skipped: usize, problems: Vec<String> },
+    Done { target: Target, skipped: usize, problems: Vec<String> },
 }
 
 pub struct Loader {
@@ -32,13 +41,13 @@ impl Loader {
     }
 
     /// Shows the file dialog (on the worker thread), then loads what was picked.
-    pub fn pick(&mut self, ctx: &egui::Context, room: usize) {
-        self.spawn(ctx, room, None);
+    pub fn pick(&mut self, ctx: &egui::Context, target: Target) {
+        self.spawn(ctx, target, None);
     }
 
     /// Loads these files.
-    pub fn load(&mut self, ctx: &egui::Context, room: usize, paths: Vec<PathBuf>) {
-        self.spawn(ctx, room, Some(paths));
+    pub fn load(&mut self, ctx: &egui::Context, target: Target, paths: Vec<PathBuf>) {
+        self.spawn(ctx, target, Some(paths));
     }
 
     /// Events since the last call, oldest first.
@@ -67,7 +76,7 @@ impl Loader {
         events
     }
 
-    fn spawn(&mut self, ctx: &egui::Context, room: usize, paths: Option<Vec<PathBuf>>) {
+    fn spawn(&mut self, ctx: &egui::Context, target: Target, paths: Option<Vec<PathBuf>>) {
         if self.busy() {
             return;
         }
@@ -76,27 +85,35 @@ impl Loader {
         let ctx = ctx.clone();
         thread::spawn(move || {
             let paths = paths.unwrap_or_else(|| {
-                rfd::FileDialog::new()
-                    .set_title("Add scans")
-                    .add_filter("Scans", &["png", "jpg", "jpeg"])
-                    .pick_files()
-                    .unwrap_or_default()
+                let dialog = rfd::FileDialog::new().add_filter("Scans", &["png", "jpg", "jpeg"]);
+                match target {
+                    Target::Many(_) => dialog.set_title("Add scans").pick_files().unwrap_or_default(),
+                    Target::Cell(..) => dialog.set_title("Add scan").pick_file().into_iter().collect(),
+                }
             });
-            run(&tx, &ctx, paths, room);
+            run(&tx, &ctx, paths, target);
         });
     }
 }
 
-fn run(tx: &Sender<Event>, ctx: &egui::Context, mut paths: Vec<PathBuf>, room: usize) {
+fn run(tx: &Sender<Event>, ctx: &egui::Context, mut paths: Vec<PathBuf>, target: Target) {
     let send = |event: Event| {
         let _ = tx.send(event);
         ctx.request_repaint();
     };
+    let room = match target {
+        Target::Many(room) => room,
+        Target::Cell(..) => 1,
+    };
     let given = paths.len();
+    let first = paths.first().map(|p| file_name(p));
     paths.retain(|p| is_scan(p));
     let mut problems = Vec::new();
     if given > 0 && paths.is_empty() {
-        problems.push("No image files found. Use PNG or JPG.".to_string());
+        problems.push(match (target, first) {
+            (Target::Cell(..), Some(name)) => format!("Can't open \"{name}\". Use PNG or JPG."),
+            _ => "No image files found. Use PNG or JPG.".to_string(),
+        });
     }
     paths.sort_by(|a, b| natsort::compare(&file_name(a), &file_name(b)));
     let skipped = paths.len().saturating_sub(room);
@@ -109,7 +126,7 @@ fn run(tx: &Sender<Event>, ctx: &egui::Context, mut paths: Vec<PathBuf>, room: u
             Err(message) => problems.push(message),
         }
     }
-    send(Event::Done { skipped, problems });
+    send(Event::Done { target, skipped, problems });
 }
 
 fn is_scan(path: &Path) -> bool {

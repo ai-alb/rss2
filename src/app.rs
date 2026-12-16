@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use eframe::egui;
 
 use crate::io::decode::Scan;
-use crate::load::{Event, Loader};
+use crate::load::{Event, Loader, Target};
 use crate::model::grid::MAX_SCANS;
 use crate::model::sheet::Sheet;
-use crate::ui::sidebar::{Status, Tone};
-use crate::ui::{header, sidebar, stage};
+use crate::ui::sidebar::{Action, Status, Tone};
+use crate::ui::{confirm, header, sidebar, stage};
 
 pub struct App {
     sidebar: sidebar::Sidebar,
@@ -19,6 +19,8 @@ pub struct App {
     pending: Vec<(String, Scan)>,
     /// The line under the Scans card.
     status: Status,
+    /// The "remove all scans?" question is open.
+    confirming: bool,
 }
 
 impl App {
@@ -29,46 +31,100 @@ impl App {
             loader: Loader::new(),
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
+            confirming: false,
         }
     }
 
-    /// Starts a load: `paths` are dropped files, `None` opens the file dialog.
-    fn start(&mut self, ctx: &egui::Context, paths: Option<Vec<PathBuf>>) {
+    fn say(&mut self, text: impl Into<String>, tone: Tone) {
+        self.status = Status { text: text.into(), tone };
+    }
+
+    /// Starts a load into `cell`, or into the free cells when `None`. `paths` are dropped files;
+    /// `None` opens the file dialog.
+    fn start(&mut self, ctx: &egui::Context, cell: Option<(usize, usize)>, paths: Option<Vec<PathBuf>>) {
         if self.loader.busy() {
-            self.status = Status { text: "Still loading the previous scans...".to_string(), tone: Tone::Plain };
+            self.say("Still loading the previous scans...", Tone::Plain);
             return;
         }
         let room = self.sheet.room();
         if room == 0 {
-            self.status = Status { text: format!("The sheet already holds {MAX_SCANS} scans. Remove some first."), tone: Tone::Bad };
+            self.say(format!("The sheet already holds {MAX_SCANS} scans. Remove some first."), Tone::Bad);
             return;
         }
+        let target = cell.map_or(Target::Many(room), |(row, col)| Target::Cell(row, col));
         match paths {
-            Some(paths) => self.loader.load(ctx, room, paths),
-            None => self.loader.pick(ctx, room),
+            Some(paths) => self.loader.load(ctx, target, paths),
+            None => self.loader.pick(ctx, target),
         }
     }
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Working(text) => self.status = Status { text, tone: Tone::Plain },
+            Event::Working(text) => self.say(text, Tone::Plain),
             Event::Scan(name, scan) => self.pending.push((name, scan)),
-            Event::Done { skipped, problems } => {
+            Event::Done { target, skipped, problems } => {
                 let scans = std::mem::take(&mut self.pending);
-                let loaded = scans.len();
-                let mut parts: Vec<String> = Vec::new();
-                if loaded > 0 {
-                    parts.push(format!("Loaded {loaded} scan(s)."));
+                // the dialog was closed with nothing picked: sheet and status line stay as they are
+                if scans.is_empty() && skipped == 0 && problems.is_empty() {
+                    return;
                 }
-                if skipped > 0 {
-                    parts.push(format!("{skipped} skipped (max {MAX_SCANS} scans)."));
+                match target {
+                    Target::Many(_) => self.added_many(scans, skipped, problems),
+                    Target::Cell(row, col) => self.added_one(scans, row, col, problems),
                 }
-                parts.extend(scans.iter().flat_map(|(_, scan)| scan.notes.iter().cloned()));
-                let bad = problems.len();
-                parts.extend(problems);
-                self.sheet.add_many(scans);
-                let tone = if skipped > 0 || bad > 0 { Tone::Bad } else { Tone::Ok };
-                self.status = Status { text: parts.join(" "), tone };
+            }
+        }
+    }
+
+    fn added_many(&mut self, scans: Vec<(String, Scan)>, skipped: usize, problems: Vec<String>) {
+        let loaded = scans.len();
+        let mut parts: Vec<String> = Vec::new();
+        if loaded > 0 {
+            parts.push(format!("Loaded {loaded} scan(s)."));
+        }
+        if skipped > 0 {
+            parts.push(format!("{skipped} skipped (max {MAX_SCANS} scans)."));
+        }
+        parts.extend(scans.iter().flat_map(|(_, scan)| scan.notes.iter().cloned()));
+        let bad = problems.len();
+        parts.extend(problems);
+        self.sheet.add_many(scans);
+        let tone = if skipped > 0 || bad > 0 { Tone::Bad } else { Tone::Ok };
+        self.say(parts.join(" "), tone);
+    }
+
+    fn added_one(&mut self, mut scans: Vec<(String, Scan)>, row: usize, col: usize, problems: Vec<String>) {
+        let Some((name, scan)) = scans.pop() else {
+            self.say(problems.join(" "), Tone::Bad);
+            return;
+        };
+        let mut parts = vec![format!("Loaded {name}.")];
+        parts.extend(scan.notes.iter().cloned());
+        if self.sheet.add_at(name, scan, row, col) {
+            self.say(parts.join(" "), Tone::Ok);
+        }
+    }
+
+    fn act(&mut self, ctx: &egui::Context, action: Action) {
+        match action {
+            Action::AddMany => self.start(ctx, None, None),
+            Action::AddOne(row, col) => self.start(ctx, Some((row, col)), None),
+            Action::ResetLayout => {
+                if !self.sheet.pieces.is_empty() {
+                    self.sheet.reset_layout();
+                    self.say("Layout reset to the grid with the assumed overlap.", Tone::Plain);
+                }
+            }
+            Action::RemoveAll => {
+                // files still decoding would be added right after the wipe
+                if self.loader.busy() {
+                    return;
+                }
+                if self.sheet.pieces.is_empty() {
+                    self.say("There are no scans to remove.", Tone::Plain);
+                } else {
+                    self.confirming = true;
+                }
             }
         }
     }
@@ -81,16 +137,30 @@ impl eframe::App for App {
             self.handle(event);
         }
         let dropped: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        if !dropped.is_empty() {
-            self.start(&ctx, Some(dropped));
+        // nothing is loaded while the question is open
+        if !dropped.is_empty() && !self.confirming {
+            self.start(&ctx, None, Some(dropped));
         }
 
         // order matters: the header spans the window, the sidebar takes the left of what is under it
         header::show(ui);
-        let add = self.sidebar.show(ui, &mut self.sheet, &self.status);
+        let action = self.sidebar.show(ui, &mut self.sheet, &self.status);
         let clicked = stage::show(ui, self.sheet.pieces.is_empty());
-        if add || clicked {
-            self.start(&ctx, None);
+        if let Some(action) = action {
+            self.act(&ctx, action);
+        }
+        if clicked {
+            self.start(&ctx, None, None);
+        }
+        if self.confirming {
+            let count = self.sheet.pieces.len();
+            if let Some(yes) = confirm::remove_all(&ctx, count) {
+                self.confirming = false;
+                if yes {
+                    self.sheet.clear();
+                    self.say(format!("Removed {count} scan(s)."), Tone::Ok);
+                }
+            }
         }
     }
 }

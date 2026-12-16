@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText, Sense, Shape, Stroke, StrokeKind};
 
-use super::gridmap::GridMap;
+use super::gridmap::{Click, GridMap};
 use super::{glyph, theme};
 use crate::model::sheet::Sheet;
 
@@ -30,6 +30,15 @@ pub struct Status {
     pub tone: Tone,
 }
 
+/// What the user asked for in the sidebar.
+pub enum Action {
+    AddMany,
+    /// Add one scan into the empty cell (row, column).
+    AddOne(usize, usize),
+    ResetLayout,
+    RemoveAll,
+}
+
 pub struct Sidebar {
     cards: [Card; 3],
     map: GridMap,
@@ -48,9 +57,9 @@ impl Sidebar {
         }
     }
 
-    /// Returns true when "Add scans" was pressed.
-    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &mut Sheet, status: &Status) -> bool {
-        let mut add = false;
+    /// Returns what was asked for this frame.
+    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &mut Sheet, status: &Status) -> Option<Action> {
+        let mut action = None;
         let frame = egui::Frame::new().fill(theme::SURF).inner_margin(PADDING);
         egui::Panel::left("sidebar").exact_size(WIDTH).resizable(false).frame(frame).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -58,13 +67,13 @@ impl Sidebar {
                 for (i, card) in self.cards.iter_mut().enumerate() {
                     show_card(ui, card, |ui| {
                         if i == 0 {
-                            scans_body(ui, &mut self.map, sheet, status, &mut add);
+                            scans_body(ui, &mut self.map, sheet, status, &mut action);
                         }
                     });
                 }
             });
         });
-        add
+        action
     }
 }
 
@@ -99,13 +108,16 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card, body: impl FnOnce(&mut egui::Ui
     });
 }
 
-/// Html lines 203-218. Reset layout and Remove all come with their features.
-fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, status: &Status, add: &mut bool) {
+/// Html lines 203-218.
+fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, status: &Status, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    add_row(ui, sheet, add);
-    if let Some(id) = map.show(ui, sheet) {
-        sheet.sel = Some(id);
+    add_row(ui, sheet, action);
+    match map.show(ui, sheet) {
+        Some(Click::Piece(id)) => sheet.sel = Some(id),
+        Some(Click::Empty(row, col)) => *action = Some(Action::AddOne(row, col)),
+        None => {}
     }
+    reset_row(ui, action);
     flow(ui);
     ui.label(RichText::new("Drop scans anywhere, in any order.").size(10.64).color(theme::MUTED));
     if !status.text.is_empty() {
@@ -119,7 +131,7 @@ fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, status: &
 }
 
 /// "Add scans…" and the rough overlap field: two equal columns, bottoms level, 34 px controls.
-fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, add: &mut bool) {
+fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, action: &mut Option<Action>) {
     const CONTROL: f32 = 34.0;
     const LABEL: f32 = 15.0;
     const GAP: f32 = 8.0;
@@ -129,7 +141,7 @@ fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, add: &mut bool) {
     let top = row.top() + LABEL + 4.0;
     let button = Rect::from_min_size(pos2(row.left(), top), vec2(half, CONTROL));
     if tint_button(ui, button, "Add scans\u{2026}") {
-        *add = true;
+        *action = Some(Action::AddMany);
     }
     let left = row.left() + half + GAP;
     ui.painter().text(pos2(left, row.top() + LABEL / 2.0), Align2::LEFT_CENTER, "Rough overlap %", theme::regular(10.36), theme::MUTED);
@@ -145,6 +157,41 @@ fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, add: &mut bool) {
         }
         ui.put(field, egui::DragValue::new(&mut sheet.overlap).range(0.0..=60.0).fixed_decimals(0).speed(0.2));
     });
+}
+
+/// Reset layout and Remove all: two equal columns (html `.row` of buttons).
+fn reset_row(ui: &mut egui::Ui, action: &mut Option<Action>) {
+    const CONTROL: f32 = 34.0;
+    const GAP: f32 = 8.0;
+    let width = ui.available_width();
+    let size = vec2((width - GAP) / 2.0, CONTROL);
+    let (row, _) = ui.allocate_exact_size(vec2(width, CONTROL), Sense::hover());
+    let left = Rect::from_min_size(row.min, size);
+    let right = Rect::from_min_size(pos2(left.right() + GAP, row.top()), size);
+    let tip = "Move every piece back to its start position in the grid, using the rough overlap. Rotation and crop are kept.";
+    if delete_button(ui, left, "Reset layout", false, tip) {
+        *action = Some(Action::ResetLayout);
+    }
+    if delete_button(ui, right, "Remove all", true, "Remove every loaded scan and start over.") {
+        *action = Some(Action::RemoveAll);
+    }
+}
+
+/// A button that deletes or resets: red under the pointer. `danger` ones are red at rest too
+/// (html `button.danger`).
+pub fn delete_button(ui: &mut egui::Ui, rect: Rect, text: &str, danger: bool, tip: &str) -> bool {
+    let response = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
+    let hot = response.hovered();
+    let red = danger || hot;
+    let fill = if hot { theme::mix(theme::ERR, theme::SURF2, 0.14) } else { theme::SURF2 };
+    let line = if red { theme::mix(theme::ERR, theme::LINE2, 0.45) } else { theme::LINE2 };
+    let colour = if red { theme::ERR } else { theme::TEXT };
+    let painter = ui.painter();
+    painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::regular(12.04), colour);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let response = if tip.is_empty() { response } else { response.on_hover_text(tip) };
+    response.clicked()
 }
 
 /// Html `button.tint`: accent tinted, upload icon left of the text. Returns true when clicked.

@@ -19,6 +19,14 @@ pub struct GridMap {
     textures: HashMap<u32, egui::TextureHandle>,
 }
 
+/// What was clicked in the map.
+pub enum Click {
+    /// A loaded piece, by id.
+    Piece(u32),
+    /// The empty cell (row, column).
+    Empty(usize, usize),
+}
+
 struct Look {
     has: bool,
     selected: bool,
@@ -32,8 +40,8 @@ impl GridMap {
         Self { textures: HashMap::new() }
     }
 
-    /// Draws the map. Returns the id of the piece whose cell was clicked.
-    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &Sheet) -> Option<u32> {
+    /// Draws the map. Returns the cell that was clicked.
+    pub fn show(&mut self, ui: &mut egui::Ui, sheet: &Sheet) -> Option<Click> {
         self.textures.retain(|id, _| sheet.images.contains_key(id));
         let rows = sheet.rows.max(1);
         let cols = sheet.cols.max(1);
@@ -48,8 +56,7 @@ impl GridMap {
             for c in 0..cols {
                 let rect = Rect::from_min_size(area.min + vec2(c as f32 * (width + GAP), r as f32 * (cell.y + GAP)), cell);
                 let piece = sheet.pieces.iter().find(|p| p.row == r && p.col == c);
-                let sense = if piece.is_some() { Sense::click() } else { Sense::hover() };
-                let response = ui.interact(rect, ui.make_persistent_id(("cell", r, c)), sense);
+                let response = ui.interact(rect, ui.make_persistent_id(("cell", r, c)), Sense::click());
                 let (clicked, hovered) = (response.clicked(), response.hovered());
                 let name = format!("R{}C{}", r + 1, c + 1);
                 let thumb = piece.and_then(|p| {
@@ -71,11 +78,10 @@ impl GridMap {
                 };
                 let label = if look.warn { format!("\u{26a0} {name}") } else { name.clone() };
                 paint_cell(ui, rect, label, thumb, &look);
-                let title = piece.map_or_else(|| format!("Empty cell {name}"), |p| p.name.clone());
-                let response = if piece.is_some() { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
-                let _ = response.on_hover_text(title);
+                let title = piece.map_or_else(|| format!("Empty cell {name} \u{b7} click to add an image"), |p| p.name.clone());
+                let _ = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(title);
                 if clicked {
-                    picked = piece.map(|p| p.id);
+                    picked = Some(piece.map_or(Click::Empty(r, c), |p| Click::Piece(p.id)));
                 }
             }
         }

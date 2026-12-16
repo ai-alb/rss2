@@ -1,3 +1,4 @@
+pub mod confirm;
 pub mod glyph;
 pub mod gridmap;
 pub mod header;
