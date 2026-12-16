@@ -60,7 +60,7 @@ impl GridMap {
                         self.textures.insert(p.id, handle);
                     }
                     let handle = self.textures.get(&p.id)?;
-                    Some((handle.id(), handle.size_vec2()))
+                    Some((handle.id(), handle.resolution_vec2()))
                 });
                 let look = Look {
                     has: piece.is_some(),
@@ -96,7 +96,7 @@ fn paint_cell(ui: &egui::Ui, rect: Rect, label: String, thumb: Option<(egui::Tex
         let inner = rect.shrink(border);
         let scale = (inner.width() / size.x).min(inner.height() / size.y);
         let shown = Rect::from_center_size(inner.center(), size * scale);
-        let alpha = if look.hidden { 0.25 } else { 0.92 };
+        let alpha: f32 = if look.hidden { 0.25 } else { 0.92 };
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         painter.image(id, shown, uv, Color32::from_white_alpha((alpha * 255.0).round() as u8));
     }
