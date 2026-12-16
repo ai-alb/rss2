@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use eframe::egui;
 
+use crate::align::job::{self as align_job, Aligner};
 use crate::export::job::{self, Exporter};
 use crate::export::plan::Plan;
 use crate::io::decode::Scan;
@@ -24,6 +25,9 @@ pub struct App {
     canvas: Canvas,
     loader: Loader,
     exporter: Exporter,
+    aligner: Aligner,
+    /// Why pieces of the running alignment could not be placed.
+    failures: Vec<String>,
     /// Scans of the running load, added to the sheet together when it is done.
     pending: Vec<(String, Scan)>,
     /// The line under the Scans card.
@@ -40,6 +44,8 @@ impl App {
             canvas: Canvas::new(),
             loader: Loader::new(),
             exporter: Exporter::new(),
+            aligner: Aligner::default(),
+            failures: Vec::new(),
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
             confirming: false,
@@ -53,6 +59,10 @@ impl App {
     /// Starts a load into `cell`, or into the free cells when `None`. `paths` are dropped files;
     /// `None` opens the file dialog.
     fn start(&mut self, ctx: &egui::Context, cell: Option<(usize, usize)>, paths: Option<Vec<PathBuf>>) {
+        if self.aligner.busy() {
+            self.say("Wait for the alignment to finish, or cancel it.", Tone::Plain);
+            return;
+        }
         if self.loader.busy() {
             self.say("Still loading the previous scans...", Tone::Plain);
             return;
@@ -142,8 +152,8 @@ impl App {
             self.say("Still loading the previous scans...", Tone::Plain);
             return;
         }
-        // a drag on the canvas holds its own undo step
-        if self.canvas.dragging() {
+        // a drag on the canvas holds its own undo step, a running alignment moves the pieces
+        if self.canvas.dragging() || self.aligner.busy() {
             return;
         }
         self.canvas.set_cropping(false);
@@ -206,11 +216,86 @@ impl App {
         self.exporter.start(ctx, pieces, plan, settings, folder, as_pdf);
     }
 
+    /// Starts "Align all" (`all`) or "Align selected" on a worker thread (html 1763-1790).
+    fn align(&mut self, ctx: &egui::Context, all: bool) {
+        if self.aligner.busy() {
+            return;
+        }
+        if self.loader.busy() {
+            self.say("Still loading the previous scans...", Tone::Plain);
+            return;
+        }
+        if self.exporter.busy() {
+            self.say("Wait for the export to finish.", Tone::Plain);
+            return;
+        }
+        let task = if all {
+            let mut pieces: Vec<Piece> = self.sheet.pieces.iter().filter(|p| p.visible).cloned().collect();
+            pieces.sort_by_key(|p| (p.row, p.col));
+            if pieces.len() < 2 {
+                self.say("Load at least two pieces.", Tone::Bad);
+                return;
+            }
+            align_job::Task::All(pieces)
+        } else {
+            let Some(piece) = self.sheet.selected().cloned() else {
+                self.say("Select a piece first.", Tone::Bad);
+                return;
+            };
+            let others: Vec<Piece> = self.sheet.pieces.iter().filter(|p| p.visible && p.id != piece.id).cloned().collect();
+            if others.is_empty() {
+                self.say("Load at least one other piece to align against.", Tone::Bad);
+                return;
+            }
+            align_job::Task::One(Box::new(piece), others)
+        };
+        self.canvas.set_cropping(false);
+        self.sheet.remember(if all { "align all" } else { "align selected" });
+        self.failures.clear();
+        self.say("Aligning\u{2026}", Tone::Plain);
+        self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
+    }
+
+    fn aligned(&mut self, event: align_job::Event) {
+        match event {
+            align_job::Event::Working(text) => {
+                self.aligner.doing = text.clone();
+                self.say(text, Tone::Plain);
+            }
+            align_job::Event::Placed { id, x, y, rot, score, warn } => {
+                if let Some(p) = self.sheet.piece_mut(id) {
+                    (p.x, p.y, p.rot) = (x, y, rot);
+                    p.score = score;
+                    p.warn = warn;
+                }
+            }
+            align_job::Event::Failed(why) => self.failures.push(why),
+            align_job::Event::Done { cancelled, fit } => {
+                self.canvas.fit_wanted |= fit;
+                if cancelled {
+                    self.say("Cancelled.", Tone::Plain);
+                } else if self.sheet.pieces.iter().any(|p| p.visible && p.warn) {
+                    let mut text = "Weak match: check the seam".to_string();
+                    for why in &self.failures {
+                        text.push_str(". ");
+                        text.push_str(why.trim_end_matches('.'));
+                    }
+                    self.say(text, Tone::Bad);
+                } else {
+                    self.say("Alignment done.", Tone::Ok);
+                }
+            }
+        }
+    }
+
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
             Action::Export => self.export(ctx, false),
             Action::ExportPdf => self.export(ctx, true),
             Action::CancelExport => self.exporter.cancel(),
+            Action::AlignSelected => self.align(ctx, false),
+            Action::AlignAll => self.align(ctx, true),
+            Action::CancelAlign => self.aligner.cancel(),
             Action::Piece(PieceAction::Replace) => {
                 if let Some(cell) = self.sheet.selected().map(|p| (p.row, p.col)) {
                     self.start(ctx, Some(cell), None);
@@ -263,9 +348,17 @@ impl eframe::App for App {
                 }
             }
         }
-        // Esc stops a running export (html: every long job)
-        if self.exporter.busy() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.exporter.cancel();
+        for event in self.aligner.poll() {
+            self.aligned(event);
+        }
+        // Esc stops a running job (html: every long job)
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.exporter.busy() {
+                self.exporter.cancel();
+            }
+            if self.aligner.busy() {
+                self.aligner.cancel();
+            }
         }
         let dropped: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         // nothing is loaded while the question is open
@@ -292,9 +385,11 @@ impl eframe::App for App {
 
         // order matters: the header spans the window, the sidebar takes the left of what is under it
         header::show(ui);
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy() };
+        let aligning = self.aligner.busy().then_some(self.aligner.doing.as_str());
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy(), aligning };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
-        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, !self.confirming);
+        let free = !self.confirming && !self.aligner.busy();
+        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, free);
         if let Some(action) = action {
             self.act(&ctx, action);
         }

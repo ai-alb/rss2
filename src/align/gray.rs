@@ -1,0 +1,41 @@
+//! Grey copies of the cropped pieces at the scales the aligner works at (html `getGray` 1148).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::polish;
+use crate::export::pixels;
+use crate::io::decode::Scan;
+use crate::model::piece::Piece;
+
+pub struct Gray {
+    pub a: Vec<u8>,
+    pub w: usize,
+    pub h: usize,
+}
+
+/// Made once per run: crop and pixels do not change while aligning.
+#[derive(Default)]
+pub struct Cache {
+    plain: HashMap<(u32, u64), Arc<Gray>>,
+    blurred: HashMap<(u32, u64, usize), Arc<Vec<f32>>>,
+}
+
+impl Cache {
+    /// The cropped piece scaled by `f` (at most 1), white background, html luma formula.
+    pub fn gray(&mut self, p: &Piece, scan: &Scan, f: f64) -> Arc<Gray> {
+        let made = self.plain.entry((p.id, f.to_bits())).or_insert_with(|| {
+            let data = pixels::piece_data(p, scan, f);
+            let a = data.d.chunks_exact(3).map(|c| ((u32::from(c[0]) * 77 + u32::from(c[1]) * 150 + u32::from(c[2]) * 29) >> 8) as u8).collect();
+            Arc::new(Gray { a, w: data.w, h: data.h })
+        });
+        Arc::clone(made)
+    }
+
+    /// The same, box blurred with radius `r`.
+    pub fn blurred(&mut self, p: &Piece, scan: &Scan, f: f64, r: usize) -> Arc<Vec<f32>> {
+        let gray = self.gray(p, scan, f);
+        let made = self.blurred.entry((p.id, f.to_bits(), r)).or_insert_with(|| Arc::new(polish::box_blur(&gray, r)));
+        Arc::clone(made)
+    }
+}

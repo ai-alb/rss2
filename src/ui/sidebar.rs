@@ -4,7 +4,8 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText
 
 use super::gridmap::{Click, GridMap};
 use super::piece::{self, PieceAction};
-use super::{export_card, glyph, theme};
+use super::{align_card, export_card, glyph, theme};
+use crate::align::Params;
 use crate::export::plan::Settings;
 use crate::model::sheet::Sheet;
 
@@ -41,6 +42,8 @@ pub struct Look<'a> {
     pub drag: Option<egui::Pos2>,
     /// An export is running.
     pub exporting: bool,
+    /// What the running alignment is doing. While there is one, only the Align card takes input.
+    pub aligning: Option<&'a str>,
 }
 
 /// What the user asked for in the sidebar.
@@ -57,6 +60,11 @@ pub enum Action {
     /// The same image wrapped in a one page PDF.
     ExportPdf,
     CancelExport,
+    /// Align the selected piece to the others.
+    AlignSelected,
+    /// Align every visible piece.
+    AlignAll,
+    CancelAlign,
 }
 
 pub struct Sidebar {
@@ -67,6 +75,8 @@ pub struct Sidebar {
     map: GridMap,
     /// The Export card's settings.
     pub export: Settings,
+    /// The Align card's settings.
+    pub align: Params,
 }
 
 impl Sidebar {
@@ -82,6 +92,7 @@ impl Sidebar {
             had_piece: false,
             map: GridMap::new(),
             export: Settings::new(),
+            align: Params::default(),
         }
     }
 
@@ -101,10 +112,13 @@ impl Sidebar {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 for (i, card) in self.cards.iter_mut().enumerate() {
                     show_card(ui, card, "", |ui| {
+                        if look.aligning.is_some() && i != 1 {
+                            ui.disable();
+                        }
                         if i == 0 {
                             scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
-                            align_body(ui, sheet, &mut action);
+                            align_card::body(ui, &mut self.align, sheet, look.aligning, &mut action);
                         } else {
                             export_card::body(ui, &mut self.export, sheet, look.exporting, &mut action);
                         }
@@ -117,7 +131,12 @@ impl Sidebar {
                         }
                         self.had_piece = selected.is_some();
                         if let Some((id, meta)) = selected {
-                            show_card(ui, &mut self.piece, &meta, |ui| piece::body(ui, sheet, id, look.cropping, &mut action));
+                            show_card(ui, &mut self.piece, &meta, |ui| {
+                                if look.aligning.is_some() {
+                                    ui.disable();
+                                }
+                                piece::body(ui, sheet, id, look.cropping, &mut action);
+                            });
                         }
                     }
                 }
@@ -258,16 +277,8 @@ pub fn delete_button(ui: &mut egui::Ui, rect: Rect, text: &str, danger: bool, ti
     response.clicked()
 }
 
-/// Html lines 264-270. Only Undo so far; the align buttons come with the aligner.
-fn align_body(ui: &mut egui::Ui, sheet: &Sheet, action: &mut Option<Action>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-    if undo_button(ui, rect, sheet.undo_label()) {
-        *action = Some(Action::Undo);
-    }
-}
-
 /// Full width button with the undo arrow, greyed out while there is nothing to undo.
-fn undo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> bool {
+pub(super) fn undo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> bool {
     const ICON: f32 = 13.85;
     const GAP: f32 = 7.0;
     let enabled = last.is_some();

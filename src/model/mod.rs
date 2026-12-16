@@ -1,6 +1,6 @@
 //! Scans and where they sit: no drawing, no file access.
 
-// Not all wired yet (scores and layout positions wait for the aligner). Remove with it.
+// Not all wired yet (layout positions wait for Auto-Fix). Remove with it.
 #![allow(dead_code)]
 
 pub mod crop;

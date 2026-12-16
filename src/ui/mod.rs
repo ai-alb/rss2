@@ -1,3 +1,4 @@
+pub mod align_card;
 pub mod confirm;
 pub mod cursor;
 pub mod export_card;

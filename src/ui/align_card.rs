@@ -1,0 +1,73 @@
+//! The Align card (html 260-296): align buttons, undo, rotation switch, status lines, search settings.
+//! While an alignment runs it shows the progress and Cancel instead of the buttons.
+
+use eframe::egui::{self, RichText};
+
+use super::export_card::choose;
+use super::piece::{button, columns, labelled, number};
+use super::sidebar::{undo_button, Action};
+use super::theme;
+use crate::align::Params;
+use crate::model::sheet::Sheet;
+
+/// Html `#range`.
+const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Normal (\u{b1}20 %)"), (0.35, "Wide (\u{b1}35 %)")];
+
+pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option<&str>, action: &mut Option<Action>) {
+    ui.spacing_mut().item_spacing.y = 8.0;
+    if let Some(doing) = doing {
+        ui.label(RichText::new(doing).size(11.2).color(theme::TEXT));
+        let row = columns(ui, 1);
+        if button(ui, row[0], None, "Cancel", false, "Stop the alignment (Esc). Pieces already placed stay.") {
+            *action = Some(Action::CancelAlign);
+        }
+        return;
+    }
+    let row = columns(ui, 2);
+    let tip = "Align the selected piece to its neighbours. Drag it near the right spot first if it landed wrong.";
+    if button(ui, row[0], None, "Align selected", false, tip) {
+        *action = Some(Action::AlignSelected);
+    }
+    let tip = "Align every piece, row by row, keeping the top-left piece fixed.";
+    if button(ui, row[1], None, "Align all", false, tip) {
+        *action = Some(Action::AlignAll);
+    }
+    let row = columns(ui, 1);
+    if undo_button(ui, row[0], sheet.undo_label()) {
+        *action = Some(Action::Undo);
+    }
+    let tip = "Let the aligner also correct small tilts (up to Max tilt) while matching.";
+    ui.add(egui::Checkbox::new(&mut params.rotate, "Also correct rotation")).on_hover_text(tip);
+    status(ui, sheet);
+
+    egui::CollapsingHeader::new("Advanced").id_salt("align advanced").default_open(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        let two = labelled(ui, &["Search range", "Max tilt (\u{b0})"]);
+        choose(ui, two[0], "align-range", &mut params.range, &RANGES);
+        if let Some(v) = number(ui, two[1], params.max_tilt, 1, 0.1) {
+            params.max_tilt = v.clamp(0.0, 10.0);
+        }
+    });
+}
+
+/// Html `updateStatus`: the weakest match and what happened to the rotation.
+fn status(ui: &mut egui::Ui, sheet: &Sheet) {
+    let visible = || sheet.pieces.iter().filter(|p| p.visible);
+    if visible().count() < 2 {
+        return;
+    }
+    let lowest = visible().filter_map(|p| p.score).reduce(f64::min);
+    let warn = visible().any(|p| p.warn);
+    let (text, colour) = match lowest {
+        Some(score) if warn => (format!("Alignment {:.0} % \u{b7} check by hand", score * 100.0), theme::WARN),
+        Some(score) => (format!("Alignment {:.0} %", score * 100.0), theme::OK),
+        None => ("Alignment: not run yet".to_string(), theme::MUTED),
+    };
+    ui.label(RichText::new(text).size(11.2).color(colour));
+    let rotated = visible().any(|p| {
+        let turned = p.rot.rem_euclid(360.0);
+        turned > 0.5 && turned < 359.5
+    });
+    let (text, colour) = if rotated { ("Rotation corrected", theme::OK) } else { ("Rotation: no change", theme::MUTED) };
+    ui.label(RichText::new(text).size(11.2).color(colour));
+}

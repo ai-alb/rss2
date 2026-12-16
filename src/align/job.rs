@@ -1,0 +1,195 @@
+//! Alignment on a worker thread (html `runBusy` 1750, buttons 1763-1790, `alignSeq` 4510). Each piece
+//! is reported as soon as it is placed, so a cancel keeps what was finished.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
+use std::thread;
+
+use eframe::egui;
+
+use super::gray::Cache;
+use super::one::{Fail, Found, Run};
+use super::{near_anchors, overlap, Params};
+use crate::io::decode::Scan;
+use crate::model::piece::Piece;
+
+/// What to align. The pieces are visible ones.
+pub enum Task {
+    /// One piece against the others.
+    One(Box<Piece>, Vec<Piece>),
+    /// All of them, in row and column order; the first one stays where it is.
+    All(Vec<Piece>),
+}
+
+pub enum Event {
+    /// What the worker is doing now.
+    Working(String),
+    /// A new state of one piece.
+    Placed { id: u32, x: f64, y: f64, rot: f64, score: Option<f64>, warn: bool },
+    /// A piece could not be placed.
+    Failed(String),
+    /// The run is over. `fit`: show the whole layout.
+    Done { cancelled: bool, fit: bool },
+}
+
+#[derive(Default)]
+pub struct Aligner {
+    rx: Option<Receiver<Event>>,
+    cancel: Arc<AtomicBool>,
+    /// The last `Working` line, shown in the Align card.
+    pub doing: String,
+}
+
+impl Aligner {
+    pub fn busy(&self) -> bool {
+        self.rx.is_some()
+    }
+
+    pub fn cancel(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.doing = "Cancelling\u{2026}".to_string();
+    }
+
+    pub fn start(&mut self, ctx: &egui::Context, task: Task, images: HashMap<u32, Arc<Scan>>, params: Params) {
+        if self.busy() {
+            return;
+        }
+        let (tx, rx) = channel();
+        self.rx = Some(rx);
+        self.doing = "Aligning\u{2026}".to_string();
+        self.cancel.store(false, Ordering::Relaxed);
+        let cancel = Arc::clone(&self.cancel);
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let send = |event: Event| {
+                let _ = tx.send(event);
+                ctx.request_repaint();
+            };
+            let say = |text: String| send(Event::Working(text));
+            let mut run = Run { images: &images, params, cancel: &cancel, say: &say, cache: Cache::default() };
+            let fit = matches!(task, Task::All(_));
+            let result = match task {
+                Task::One(piece, others) => one(&mut run, *piece, &others, &send),
+                Task::All(pieces) => all(&mut run, pieces, &send),
+            };
+            let cancelled = result.is_err();
+            send(Event::Done { cancelled, fit: fit && !cancelled });
+        });
+    }
+
+    /// Events since the last call, oldest first.
+    pub fn poll(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        let Some(rx) = &self.rx else {
+            return events;
+        };
+        let mut finished = false;
+        loop {
+            match rx.try_recv() {
+                Ok(event) => {
+                    finished |= matches!(event, Event::Done { .. });
+                    events.push(event);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    finished = true;
+                    break;
+                }
+            }
+        }
+        if finished {
+            self.rx = None;
+        }
+        events
+    }
+}
+
+/// The run was cancelled.
+struct Cancelled;
+
+fn label(p: &Piece) -> String {
+    format!("R{}C{}", p.row + 1, p.col + 1)
+}
+
+fn placed(p: &Piece) -> Event {
+    Event::Placed { id: p.id, x: p.x, y: p.y, rot: p.rot, score: p.score, warn: p.warn }
+}
+
+/// Html `report`: moves the piece when there is a result and marks the doubtful ones. True when placed.
+fn report(p: &mut Piece, result: Result<Found, Fail>, send: &dyn Fn(Event)) -> Result<bool, Cancelled> {
+    match result {
+        Ok(found) => {
+            (p.x, p.y, p.rot) = (found.x, found.y, found.rot);
+            p.score = Some(found.score);
+            p.warn = found.score < 0.6 || found.unsure;
+            send(placed(p));
+            Ok(true)
+        }
+        Err(Fail::Why(why)) => {
+            p.warn = true;
+            send(placed(p));
+            send(Event::Failed(format!("{}: {why}. Align it by hand.", label(p))));
+            Ok(false)
+        }
+        Err(Fail::Cancelled) => Err(Cancelled),
+    }
+}
+
+fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+    let anchors = near_anchors(&piece, others, run.params.range);
+    let name = label(&piece);
+    let result = run.align(&piece, &anchors, &name, false);
+    report(&mut piece, result, send)?;
+    Ok(())
+}
+
+fn all(run: &mut Run, mut pieces: Vec<Piece>, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+    if pieces.is_empty() {
+        return Ok(());
+    }
+    for p in &mut pieces {
+        p.score = None;
+        p.warn = false;
+        send(placed(p));
+    }
+    let mut done = vec![pieces.remove(0)];
+    // always the piece that overlaps the placed ones most
+    while !pieces.is_empty() {
+        let (mut at, mut most) = (0, -1.0);
+        for (i, p) in pieces.iter().enumerate() {
+            let shared: f64 = done.iter().map(|d| overlap(p, d)).sum();
+            if shared > most {
+                (at, most) = (i, shared);
+            }
+        }
+        let mut piece = pieces.remove(at);
+        let anchors = near_anchors(&piece, &done, run.params.range);
+        let name = label(&piece);
+        let result = run.align(&piece, &anchors, &name, false);
+        if report(&mut piece, result, send)? {
+            done.push(piece);
+        }
+    }
+    if done.len() < 3 {
+        return Ok(());
+    }
+    // once more round the current place, now against every neighbour; kept unless clearly worse
+    for i in 1..done.len() {
+        let others: Vec<Piece> = done.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| p.clone()).collect();
+        let anchors = near_anchors(&done[i], &others, run.params.range);
+        if anchors.len() < 2 {
+            continue;
+        }
+        let name = format!("{} (refine)", label(&done[i]));
+        match run.align(&done[i], &anchors, &name, true) {
+            Ok(found) if found.score >= done[i].score.unwrap_or(0.0) - 0.02 => {
+                report(&mut done[i], Ok(found), send)?;
+            }
+            Err(Fail::Cancelled) => return Err(Cancelled),
+            _ => {}
+        }
+    }
+    Ok(())
+}

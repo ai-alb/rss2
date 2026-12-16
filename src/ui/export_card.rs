@@ -96,7 +96,7 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
 }
 
 /// A drop-down in `rect` that sets `current` to one of the options.
-fn choose<T: Copy + PartialEq>(ui: &mut egui::Ui, rect: Rect, id: &str, current: &mut T, options: &[(T, &str)]) {
+pub(super) fn choose<T: Copy + PartialEq>(ui: &mut egui::Ui, rect: Rect, id: &str, current: &mut T, options: &[(T, &str)]) {
     let shown = options.iter().find(|(v, _)| *v == *current).map_or("", |(_, name)| *name);
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         sidebar::field_style(ui);
