@@ -178,6 +178,10 @@ impl Run<'_> {
             kept.sort_by(|a, b| b.score.total_cmp(&a.score));
             found = kept;
         }
+        // the 0.8 filter keeps nothing when every score is negative
+        if found.is_empty() {
+            return Err(none());
+        }
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
 
         // the search resolves whole grid steps only: polish the winner
