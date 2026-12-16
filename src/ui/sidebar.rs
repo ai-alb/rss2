@@ -1,10 +1,11 @@
-//! The left column: one collapsible card per step. Export has no content yet.
+//! The left column: one collapsible card per step.
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText, Sense, Shape, Stroke, StrokeKind};
 
 use super::gridmap::{Click, GridMap};
 use super::piece::{self, PieceAction};
-use super::{glyph, theme};
+use super::{export_card, glyph, theme};
+use crate::export::plan::Settings;
 use crate::model::sheet::Sheet;
 
 const WIDTH: f32 = 360.0;
@@ -38,6 +39,8 @@ pub struct Look<'a> {
     pub cropping: bool,
     /// Where files are being dragged over the window.
     pub drag: Option<egui::Pos2>,
+    /// An export is running.
+    pub exporting: bool,
 }
 
 /// What the user asked for in the sidebar.
@@ -49,6 +52,9 @@ pub enum Action {
     RemoveAll,
     Undo,
     Piece(PieceAction),
+    /// Stitch and save the image.
+    Export,
+    CancelExport,
 }
 
 pub struct Sidebar {
@@ -57,6 +63,8 @@ pub struct Sidebar {
     piece: Card,
     had_piece: bool,
     map: GridMap,
+    /// The Export card's settings.
+    pub export: Settings,
 }
 
 impl Sidebar {
@@ -71,6 +79,7 @@ impl Sidebar {
             piece: card("Selected piece", glyph::Glyph::Move),
             had_piece: false,
             map: GridMap::new(),
+            export: Settings::new(),
         }
     }
 
@@ -94,6 +103,8 @@ impl Sidebar {
                             scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
                             align_body(ui, sheet, &mut action);
+                        } else {
+                            export_card::body(ui, &mut self.export, sheet, look.exporting, &mut action);
                         }
                     });
                     // under Scans; it opens again each time it reappears (html `updatePieceUI`)

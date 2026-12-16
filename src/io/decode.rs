@@ -28,6 +28,8 @@ pub struct Scan {
     pub preview: Thumb,
     /// Things to tell the user.
     pub notes: Vec<String>,
+    /// The folder the file came from, where the save dialog of the export opens.
+    pub folder: Option<std::path::PathBuf>,
 }
 
 /// Reads the file at `path`. The error is a message for the user.
@@ -41,7 +43,12 @@ pub fn open(path: &Path) -> Result<Scan, String> {
     } else {
         Err("It is not a PNG or JPEG file.".to_string())
     };
-    decoded.map_err(|why| format!("Can't open \"{name}\". {why}"))
+    decoded
+        .map(|mut scan| {
+            scan.folder = path.parent().map(Path::to_path_buf);
+            scan
+        })
+        .map_err(|why| format!("Can't open \"{name}\". {why}"))
 }
 
 fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
@@ -67,7 +74,7 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let (data, channels) = to_8bit(buf, frame.color_type, frame.bit_depth, px)?;
     let thumb = thumb::make(frame.width, frame.height, channels, &data);
     let preview = thumb::preview(frame.width, frame.height, channels, &data);
-    Ok(Scan { w: frame.width, h: frame.height, channels, data, thumb, preview, notes })
+    Ok(Scan { w: frame.width, h: frame.height, channels, data, thumb, preview, notes, folder: None })
 }
 
 /// 16 bit to 8 bit with rounding, alpha laid over white. Returns the pixels and their channel count.
@@ -141,7 +148,7 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let (data, w, h) = orient::apply(data, usize::from(info.width), usize::from(info.height), channels, orientation);
     let thumb = thumb::make(w as u32, h as u32, channels as u8, &data);
     let preview = thumb::preview(w as u32, h as u32, channels as u8, &data);
-    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, thumb, preview, notes })
+    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, thumb, preview, notes, folder: None })
 }
 
 /// Hypothesis, not proven: an sRGB profile names itself "sRGB" in its description.

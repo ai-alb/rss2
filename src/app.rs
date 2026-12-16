@@ -1,13 +1,17 @@
 //! The application state and the frame layout: header, sidebar, stage.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui;
 
+use crate::export::job::{self, Exporter};
+use crate::export::plan::Plan;
 use crate::io::decode::Scan;
 use crate::load::{self, Event, Loader, Target};
 use crate::model::grid::MAX_SCANS;
+use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
 use crate::ui::piece::PieceAction;
 use crate::ui::sidebar::{Action, Status, Tone};
@@ -19,6 +23,7 @@ pub struct App {
     sheet: Sheet,
     canvas: Canvas,
     loader: Loader,
+    exporter: Exporter,
     /// Scans of the running load, added to the sheet together when it is done.
     pending: Vec<(String, Scan)>,
     /// The line under the Scans card.
@@ -34,6 +39,7 @@ impl App {
             sheet: Sheet::new(),
             canvas: Canvas::new(),
             loader: Loader::new(),
+            exporter: Exporter::new(),
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
             confirming: false,
@@ -178,8 +184,32 @@ impl App {
         }
     }
 
+    /// Stitches the visible pieces and saves the picture, on a worker thread (html `runExport`).
+    fn export(&mut self, ctx: &egui::Context) {
+        if self.exporter.busy() {
+            return;
+        }
+        let Some(bounds) = self.sheet.bounds() else {
+            self.say("Load at least one scan.", Tone::Plain);
+            return;
+        };
+        let settings = self.sidebar.export.clone();
+        let plan = Plan::new(bounds, settings.scale);
+        if plan.too_large() {
+            self.say(format!("The output would be {:.0} MP, too large. Pick a smaller output size.", plan.pixels() as f64 / 1e6), Tone::Bad);
+            return;
+        }
+        let pieces: Vec<(Piece, Arc<Scan>)> =
+            self.sheet.pieces.iter().filter(|p| p.visible).filter_map(|p| Some((p.clone(), Arc::clone(self.sheet.images.get(&p.id)?)))).collect();
+        let folder = self.sheet.pieces.iter().find_map(|p| self.sheet.images.get(&p.id)?.folder.clone());
+        self.say("Rendering\u{2026} large plans can take a few seconds.", Tone::Plain);
+        self.exporter.start(ctx, pieces, plan, settings, folder);
+    }
+
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
+            Action::Export => self.export(ctx),
+            Action::CancelExport => self.exporter.cancel(),
             Action::Piece(PieceAction::Replace) => {
                 if let Some(cell) = self.sheet.selected().map(|p| (p.row, p.col)) {
                     self.start(ctx, Some(cell), None);
@@ -217,6 +247,25 @@ impl eframe::App for App {
         for event in self.loader.poll() {
             self.handle(event);
         }
+        for event in self.exporter.poll() {
+            match event {
+                job::Event::Working(text) => self.say(text, Tone::Plain),
+                job::Event::Done { text, bad, saved } => {
+                    let tone = if bad {
+                        Tone::Bad
+                    } else if saved {
+                        Tone::Ok
+                    } else {
+                        Tone::Plain
+                    };
+                    self.say(text, tone);
+                }
+            }
+        }
+        // Esc stops a running export (html: every long job)
+        if self.exporter.busy() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.exporter.cancel();
+        }
         let dropped: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         // nothing is loaded while the question is open
         if !dropped.is_empty() && !self.confirming {
@@ -242,7 +291,7 @@ impl eframe::App for App {
 
         // order matters: the header spans the window, the sidebar takes the left of what is under it
         header::show(ui);
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy() };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, !self.confirming);
         if let Some(action) = action {

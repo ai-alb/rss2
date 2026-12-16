@@ -139,7 +139,7 @@ fn edit(sheet: &mut Sheet, id: u32, kind: &'static str, set: impl FnOnce(&mut cr
 }
 
 /// Equal columns, `CONTROL` high.
-fn columns(ui: &mut egui::Ui, n: usize) -> Vec<Rect> {
+pub(super) fn columns(ui: &mut egui::Ui, n: usize) -> Vec<Rect> {
     let width = ui.available_width();
     let each = (width - GAP * (n - 1) as f32) / n as f32;
     let (row, _) = ui.allocate_exact_size(vec2(width, CONTROL), Sense::hover());
@@ -147,7 +147,7 @@ fn columns(ui: &mut egui::Ui, n: usize) -> Vec<Rect> {
 }
 
 /// Equal columns with a small label over each (html `.g2`, `.g3`). Returns the control rects.
-fn labelled(ui: &mut egui::Ui, labels: &[&str]) -> Vec<Rect> {
+pub(super) fn labelled(ui: &mut egui::Ui, labels: &[&str]) -> Vec<Rect> {
     let width = ui.available_width();
     let each = (width - GAP * (labels.len() - 1) as f32) / labels.len() as f32;
     let (row, _) = ui.allocate_exact_size(vec2(width, LABEL + 4.0 + CONTROL), Sense::hover());
@@ -178,7 +178,7 @@ fn pick(ui: &mut egui::Ui, rect: Rect, id: &str, current: usize, count: usize) -
 
 /// A number field. Returns the new value only when it was really changed: leaving the field after
 /// typing mode gives back the rounded text, which must not count.
-fn number(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize, speed: f64) -> Option<f64> {
+pub(super) fn number(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize, speed: f64) -> Option<f64> {
     let mut v = value;
     // a child at `rect`, so the row's height is not added a second time
     let changed = ui
@@ -193,7 +193,7 @@ fn number(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize, speed: f64
 }
 
 /// A button with an optional icon left of its text. `on` = switched on (html `button.on`).
-fn button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, on: bool, tip: &str) -> bool {
+pub(super) fn button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, on: bool, tip: &str) -> bool {
     const ICON: f32 = 13.85;
     const SPACE: f32 = 5.0;
     let response = ui.interact(rect, ui.make_persistent_id(tip), Sense::click());
