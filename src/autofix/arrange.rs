@@ -1,17 +1,21 @@
-//! One Auto-Fix run (html `autoFixRun` 3420-3471, `afRegrid` 3183): quarter turns, pieces the user has
-//! not touched back on the grid, matched pieces onto their overlap, rows and columns from the result.
-//! No cropping and no group turn yet.
+//! One Auto-Fix run (html `autoFixRun` 3420-3471, `afRegrid` 3183): quarter turns and crops, pieces the
+//! user has not touched back on the grid, matched pieces onto their overlap, big groups turned upright,
+//! rows and columns from the result.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use super::bed::{page_box, Shot};
+use super::crop;
+use super::flip;
 use super::mask::grey;
 use super::orient::orient;
 use super::solve::{solve, Node};
 use crate::io::decode::Scan;
 use crate::model::grid::{self, MAX_SCANS};
-use crate::model::piece::Piece;
+use crate::align::Params;
+use crate::model::piece::{Crop, Piece};
 
 /// Long side of a match map in pixels (html `AFM`).
 const MAP_SIDE: f64 = 256.0;
@@ -25,6 +29,8 @@ pub struct Arranged {
     pub cols: usize,
     /// Pieces placed from a sure match: the aligner may start its search from there.
     pub matched: Vec<u32>,
+    /// Crops that wait until the pieces are aligned.
+    pub later: Vec<(u32, Crop)>,
     /// Which way is up is a guess.
     pub guess: bool,
 }
@@ -43,13 +49,16 @@ fn quarter(p: &Piece) -> u32 {
     ((p.rot / 90.0).round() as i64).rem_euclid(4) as u32 * 90
 }
 
-/// `targets` are fixed up, the other visible pieces are what they are matched against.
+/// `targets` are fixed up, the other visible pieces are what they are matched against. `whole`: all
+/// pieces, with the alignment to follow (untouched ones go back on the grid, and a crop with no page
+/// edge behind it waits until after the alignment).
 pub fn run(
     mut pieces: Vec<Piece>,
     images: &HashMap<u32, Arc<Scan>>,
     targets: &[u32],
-    relayout: bool,
+    whole: bool,
     (mut rows, mut cols, overlap): (usize, usize, f64),
+    params: &Params,
     cancel: &AtomicBool,
     say: &dyn Fn(String),
 ) -> Result<Arranged, Stop> {
@@ -60,6 +69,7 @@ pub fn run(
     let owner: Vec<usize> = fixed.iter().chain(&work).copied().collect();
     let mut scans = Vec::with_capacity(owner.len());
     let mut inks = Vec::with_capacity(owner.len());
+    let mut pages = Vec::with_capacity(owner.len());
     for &i in &owner {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
@@ -69,6 +79,7 @@ pub fn run(
         let scan = images.get(&p.id).map(Arc::clone).ok_or_else(|| Stop::Why(format!("{}: the scan is missing.", label(p))))?;
         let height = ((INK_WIDTH as f64 * f64::from(p.h) / f64::from(p.w.max(1))).round() as usize).max(1);
         inks.push(orient(&grey(&scan.preview, INK_WIDTH, height), INK_WIDTH, height));
+        pages.push(page_box(&Shot::new(&scan.preview, INK_WIDTH)));
         scans.push(scan);
     }
     // one map scale for every piece, so shifts between maps are comparable
@@ -81,7 +92,7 @@ pub fn run(
         .enumerate()
         .map(|(k, ((&i, scan), ink))| {
             let p = &pieces[i];
-            Node { pic: &scan.preview, w: p.w, h: p.h, row: p.row, col: p.col, turn: quarter(p), fixed: k < fixed.len(), orient: ink }
+            Node { pic: &scan.preview, w: p.w, h: p.h, page: pages[k], row: p.row, col: p.col, turn: quarter(p), fixed: k < fixed.len(), orient: ink }
         })
         .collect();
     let matching = |a: usize, b: usize| say(format!("Matching {} with {}\u{2026}", label(&pieces[owner[a]]), label(&pieces[owner[b]])));
@@ -96,7 +107,14 @@ pub fn run(
         .collect();
     let mut guess = solution.as_ref().is_some_and(|s| s.guess);
     let mut turns: Vec<u32> = nodes.iter().map(|n| n.turn).collect();
+    let mut later = Vec::new();
     for k in fixed.len()..nodes.len() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Cancelled);
+        }
+        say(format!("Fixing {}\u{2026}", label(&pieces[owner[k]])));
+        let n = &nodes[k];
+        let planned = crop::plan(n.pic, n.w, n.h, &n.page, params.inset, params.soft / 100.0);
         let theta = match solution.as_ref().and_then(|s| s.turns[k]) {
             Some(turn) => turn,
             None => {
@@ -120,12 +138,21 @@ pub fn run(
         let (cx, cy) = p.image_centre();
         p.rot = f64::from(theta) + (p.rot - 90.0 * (p.rot / 90.0).round());
         p.set_image_centre(cx, cy);
+        // no crop found: the piece keeps the one it has
+        if let Some(cut) = planned {
+            if !whole || nodes[k].page.found {
+                p.recrop(cut);
+            } else {
+                p.recrop(Crop::default());
+                later.push((p.id, cut));
+            }
+        }
         p.score = None;
         p.warn = false;
     }
     drop(nodes);
 
-    if relayout {
+    if whole {
         for &i in &work {
             if untouched[i] {
                 let at = grid::cell_centre(&pieces, rows, cols, overlap, (pieces[i].row, pieces[i].col));
@@ -146,12 +173,31 @@ pub fn run(
                 (w, h)
             }
         };
+        // top left of a node's match map (its page box) in its turned, uncropped image
+        let corner = |p: &Piece, node: usize| {
+            let (b, w, h) = (&pages[node], f64::from(p.w), f64::from(p.h));
+            match turns[node] {
+                90 => ((1.0 - b.b) * h, b.l * w),
+                180 => ((1.0 - b.r) * w, (1.0 - b.b) * h),
+                270 => (b.t * h, (1.0 - b.r) * w),
+                _ => (b.l * w, b.t * h),
+            }
+        };
         let parent = &pieces[owner[place.parent]];
-        let ((px, py), (pw, ph)) = (parent.image_centre(), half(parent, turns[place.parent]));
+        let ((px, py), (pw, ph), (pox, poy)) = (parent.image_centre(), half(parent, turns[place.parent]), corner(parent, place.parent));
         let child = &mut pieces[owner[place.node]];
-        let (cw, ch) = half(child, turns[place.node]);
-        child.set_image_centre(px - pw + place.x as f64 / scale + cw, py - ph + place.y as f64 / scale + ch);
+        let ((cw, ch), (cox, coy)) = (half(child, turns[place.node]), corner(child, place.node));
+        child.set_image_centre(px - pw + pox + place.x as f64 / scale - cox + cw, py - ph + poy + place.y as f64 / scale - coy + ch);
         matched.push(child.id);
+    }
+
+    // 2 x 2 and larger: the group's turn is decided from the pieces put together
+    for group in solution.iter().flat_map(|s| &s.groups).filter(|g| g.len() >= 4) {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Cancelled);
+        }
+        let list: Vec<usize> = group.iter().map(|&k| owner[k]).collect();
+        flip::orient_group(&mut pieces, &list, images);
     }
 
     let visible: Vec<usize> = (0..pieces.len()).filter(|&i| pieces[i].visible).collect();
@@ -163,7 +209,7 @@ pub fn run(
             (rows, cols) = (r, c);
         }
     }
-    Ok(Arranged { pieces, rows, cols, matched, guess })
+    Ok(Arranged { pieces, rows, cols, matched, later, guess })
 }
 
 /// Group number of each value: a new group starts where the gap to the value before is over `gap`.

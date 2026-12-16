@@ -24,7 +24,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         return;
     }
     let row = columns(ui, 1);
-    let tip = "Rotate every piece upright, place the pieces where their scans overlap, then align all pieces.";
+    let tip = "Rotate every piece upright, crop the page edge and soft part, then align all pieces.";
     if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {
         *action = Some(Action::AutoAll);
     }
@@ -52,6 +52,13 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         if let Some(v) = number(ui, two[1], params.max_tilt, 1, 0.1) {
             params.max_tilt = v.clamp(0.0, 10.0);
         }
+        let crops = labelled(ui, &["Auto-crop inset %", "Soft-edge crop % (0 = off)"]);
+        if let Some(v) = number(ui, crops[0], params.inset, 1, 0.1) {
+            params.inset = v.clamp(0.0, 15.0);
+        }
+        if let Some(v) = number(ui, crops[1], params.soft, 1, 0.1) {
+            params.soft = v.clamp(0.0, 6.0);
+        }
         let tip = "After adding scans, automatically arrange, rotate and align them.";
         ui.add(egui::Checkbox::new(&mut params.auto_load, "Arrange, rotate and align automatically after loading scans")).on_hover_text(tip);
     });
@@ -75,6 +82,10 @@ fn status(ui: &mut egui::Ui, sheet: &Sheet) {
         let turned = p.rot.rem_euclid(360.0);
         turned > 0.5 && turned < 359.5
     });
-    let (text, colour) = if rotated { ("Rotation corrected", theme::OK) } else { ("Rotation: no change", theme::MUTED) };
+    let (text, colour) = match (rotated, sheet.turned) {
+        (true, true) => ("Rotation corrected \u{b7} layout turned 180\u{b0}", theme::OK),
+        (true, false) => ("Rotation corrected", theme::OK),
+        (false, _) => ("Rotation: no change", theme::MUTED),
+    };
     ui.label(RichText::new(text).size(11.2).color(colour));
 }

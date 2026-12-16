@@ -14,6 +14,7 @@ use super::joint::solve;
 use super::one::{Fail, Found, Run};
 use super::{near_anchors, overlap, Params};
 use crate::autofix::arrange::{self, Stop};
+use crate::autofix::flip;
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
 use crate::seams;
@@ -36,6 +37,8 @@ pub enum Event {
     Placed { id: u32, x: f64, y: f64, rot: f64, score: Option<f64>, warn: bool },
     /// Auto-Fix has turned and placed the pieces.
     Arranged { pieces: Vec<Piece>, rows: usize, cols: usize, guess: bool },
+    /// Auto-Fix has cropped the aligned pieces and checked which way is up. `turned`: the layout was upside down.
+    Settled { pieces: Vec<Piece>, turned: bool },
     /// A piece could not be placed.
     Failed(String),
     /// The run is over. `fit`: show the whole layout.
@@ -80,7 +83,7 @@ impl Aligner {
             let fit = matches!(task, Task::All(_) | Task::Auto { align: true, .. });
             let result = match task {
                 Task::One(piece, others) => one(&mut run, *piece, &others, &send),
-                Task::All(pieces) => all(&mut run, pieces, &[], &send),
+                Task::All(pieces) => all(&mut run, pieces, &[], &send).map(|_| ()),
                 Task::Auto { pieces, targets, grid, align } => auto(&mut run, pieces, &targets, grid, align, &send),
             };
             let cancelled = result.is_err();
@@ -166,7 +169,7 @@ fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) 
 
 /// Html `runAutoAll` (4554) and "Auto-Fix selected" (4549): arrange first, then align from there.
 fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize, f64), align: bool, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
-    let done = match arrange::run(pieces, run.images, targets, align, grid, run.cancel, run.say) {
+    let done = match arrange::run(pieces, run.images, targets, align, grid, &run.params, run.cancel, run.say) {
         Ok(done) => done,
         Err(Stop::Cancelled) => return Err(Cancelled),
         Err(Stop::Why(why)) => {
@@ -176,17 +179,29 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     };
     send(Event::Arranged { pieces: done.pieces.clone(), rows: done.rows, cols: done.cols, guess: done.guess });
     let mut visible: Vec<Piece> = done.pieces.into_iter().filter(|p| p.visible).collect();
-    if !align || visible.len() < 2 {
+    if !align {
         return Ok(());
     }
     visible.sort_by_key(|p| (p.row, p.col));
-    all(run, visible, &done.matched, send)
+    if visible.len() > 1 {
+        visible = all(run, visible, &done.matched, send)?;
+    }
+    // html 4566-4567: the crops that waited, then the upside-down check of the finished sheet
+    for (id, cut) in done.later {
+        if let Some(p) = visible.iter_mut().find(|p| p.id == id) {
+            p.recrop(cut);
+        }
+    }
+    let turned = visible.len() >= 4 && flip::upside_down(&visible, run.images) && flip::turn_around(&mut visible);
+    send(Event::Settled { pieces: visible, turned });
+    Ok(())
 }
 
-/// `matched`: pieces that may start from the place they have now.
-fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+/// `matched`: pieces that may start from the place they have now. Returns all the pieces as they
+/// lie at the end.
+fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Event)) -> Result<Vec<Piece>, Cancelled> {
     if pieces.is_empty() {
-        return Ok(());
+        return Ok(pieces);
     }
     for p in &mut pieces {
         p.score = None;
@@ -194,6 +209,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Eve
         send(placed(p));
     }
     let mut done = vec![pieces.remove(0)];
+    let mut unplaced = Vec::new();
     // always the piece that overlaps the placed ones most
     while !pieces.is_empty() {
         let (mut at, mut most) = (0, -1.0);
@@ -209,6 +225,8 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Eve
         let result = if matched.contains(&piece.id) { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
         if report(&mut piece, result, send)? {
             done.push(piece);
+        } else {
+            unplaced.push(piece);
         }
     }
     // once more round the current place, now against every neighbour; kept unless clearly worse
@@ -238,7 +256,8 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Eve
         }
         stopped.map_err(|_| Cancelled)?;
     }
-    Ok(())
+    done.append(&mut unplaced);
+    Ok(done)
 }
 
 /// Html `jointPolish` (4544): all placed pieces move together, the first stays. Kept only when it

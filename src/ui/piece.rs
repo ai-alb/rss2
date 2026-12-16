@@ -30,8 +30,10 @@ pub enum PieceAction {
     CropAll,
     /// Pick another image for this piece.
     Replace,
-    /// Turn this piece the way it fits the others.
+    /// Turn this piece the way it fits the others, and crop it.
     AutoFix,
+    /// Turn every visible piece 180 degrees about the middle of the layout.
+    TurnLayout,
 }
 
 pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, action: &mut Option<Action>) {
@@ -110,9 +112,14 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         }
 
         let auto = columns(ui, 1);
-        let tip = "Rotate this piece upright, the way it fits the other pieces.";
+        let tip = "Rotate this piece upright and crop the page edge and soft part.";
         if sidebar::tint_button(ui, auto[0], glyph::Glyph::Zap, "Auto-Fix Selected", tip) {
             *action = Some(Action::Piece(PieceAction::AutoFix));
+        }
+        let turn = columns(ui, 1);
+        let tip = "Turn every visible piece 180\u{b0} around the middle of the layout. Use it when the whole result comes out upside down.";
+        if turn_button(ui, turn[0], "Turn layout 180\u{b0}", tip) {
+            *action = Some(Action::Piece(PieceAction::TurnLayout));
         }
 
         // html `.row`: the checkbox takes its own width, the two buttons share the rest
@@ -135,6 +142,22 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
             *action = Some(Action::Piece(PieceAction::Remove));
         }
     });
+}
+
+/// Html `button.turn` (CSS 55-56): warning colour.
+fn turn_button(ui: &mut egui::Ui, rect: Rect, text: &str, tip: &str) -> bool {
+    const ICON: f32 = 13.85;
+    const SPACE: f32 = 7.0;
+    let response = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
+    let fill = theme::mix(theme::WARN, theme::SURF2, if response.hovered() { 0.18 } else { 0.10 });
+    let line = theme::mix(theme::WARN, theme::LINE2, 0.5);
+    let painter = ui.painter();
+    painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    let at = pos2(rect.center().x + (ICON + SPACE) / 2.0, rect.center().y);
+    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::semibold(12.04), theme::WARN);
+    let icon = Rect::from_center_size(pos2(shown.left() - SPACE - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
+    glyph::draw(painter, icon, glyph::Glyph::RotR, theme::WARN);
+    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked()
 }
 
 /// A typed or dragged change of the pose; changes close together share one undo step.

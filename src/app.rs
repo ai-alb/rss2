@@ -207,6 +207,7 @@ impl App {
                     self.say("There is only one scan, so there is nothing to apply the crop to.", Tone::Plain);
                 }
             }
+            PieceAction::TurnLayout => self.turn_layout(),
             // these need the window, so `act` does them
             PieceAction::Replace | PieceAction::AutoFix => {}
         }
@@ -298,6 +299,14 @@ impl App {
                 if let Some(auto) = &mut self.auto {
                     auto.guess = guess;
                 }
+            }
+            align_job::Event::Settled { pieces, turned } => {
+                for new in pieces {
+                    if let Some(p) = self.sheet.piece_mut(new.id) {
+                        *p = new;
+                    }
+                }
+                self.sheet.turned = turned;
             }
             align_job::Event::Failed(why) => self.failures.push(why),
             align_job::Event::Done { cancelled, fit } => {

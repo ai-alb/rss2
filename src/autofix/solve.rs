@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::bed::PageBox;
 use super::mask::edge_map;
 use super::orient::Orient;
 use super::shift::{self, Mask, BIG_STRIP, MAX_STRIP};
@@ -17,6 +18,7 @@ pub struct Node<'a> {
     pub pic: &'a Thumb,
     pub w: u32,
     pub h: u32,
+    pub page: PageBox,
     pub row: usize,
     pub col: usize,
     /// Quarter turn it has now: 0, 90, 180 or 270.
@@ -39,6 +41,8 @@ pub struct Solution {
     pub turns: Vec<Option<u32>>,
     /// Parent before child.
     pub places: Vec<Place>,
+    /// Nodes that hang together without any fixed piece: each may still be turned as a whole.
+    pub groups: Vec<Vec<usize>>,
     /// Which way is up is a guess.
     pub guess: bool,
 }
@@ -65,7 +69,7 @@ impl Maps {
     fn get(&mut self, nodes: &[Node], k: usize, turn: u32) -> Rc<Mask> {
         let n = &nodes[k];
         let scale = self.scale;
-        Rc::clone(self.made[k][(turn / 90 % 4) as usize].get_or_insert_with(|| Rc::new(edge_map(n.pic, n.w, n.h, turn, scale))))
+        Rc::clone(self.made[k][(turn / 90 % 4) as usize].get_or_insert_with(|| Rc::new(edge_map(n.pic, n.w, n.h, &n.page, turn, scale))))
     }
 }
 
@@ -197,7 +201,7 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
             links[e.b].push((e.a, (360 - e.turn) % 360, e));
         }
     }
-    let mut out = Solution { turns: vec![None; count], places: Vec::new(), guess: false };
+    let mut out = Solution { turns: vec![None; count], places: Vec::new(), groups: Vec::new(), guess: false };
     let mut relative: Vec<Option<u32>> = nodes.iter().map(|n| n.fixed.then_some(n.turn)).collect();
     let mut parent: Vec<Option<(usize, Edge)>> = vec![None; count];
     // the group of the fixed pieces first, then each free group from its first piece
@@ -236,6 +240,7 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
             scored.sort_by(|p, q| q.0.total_cmp(&p.0));
             up = scored[0].1;
             out.guess |= scored[0].0 - scored[1].0 < 0.3;
+            out.groups.push(list.clone());
         }
         for &k in &list {
             out.turns[k] = relative[k].map(|t| (up + t) % 360);

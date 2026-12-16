@@ -20,6 +20,7 @@ struct Snapshot {
     rows: usize,
     cols: usize,
     sel: Option<u32>,
+    turned: bool,
 }
 
 pub struct Sheet {
@@ -32,6 +33,8 @@ pub struct Sheet {
     pub overlap: f64,
     /// The selected piece.
     pub sel: Option<u32>,
+    /// The whole layout was turned 180 degrees.
+    pub turned: bool,
     next_id: u32,
     history: History<Snapshot>,
     /// The last merging edit: piece, kind, time.
@@ -47,6 +50,7 @@ impl Sheet {
             cols: 2,
             overlap: 10.0,
             sel: None,
+            turned: false,
             next_id: 1,
             history: History::new(),
             once: None,
@@ -329,6 +333,7 @@ impl Sheet {
         self.rows = s.rows;
         self.cols = s.cols;
         self.sel = s.sel;
+        self.turned = s.turned;
         Some(label)
     }
 
@@ -346,6 +351,7 @@ impl Sheet {
             rows: self.rows,
             cols: self.cols,
             sel: self.sel,
+            turned: self.turned,
         };
         self.history.push(label, state);
     }
@@ -355,6 +361,7 @@ impl Sheet {
         self.pieces.clear();
         self.images.clear();
         self.sel = None;
+        self.turned = false;
         self.rows = 1;
         self.cols = 2;
         self.history.clear();

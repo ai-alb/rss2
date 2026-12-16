@@ -4,6 +4,7 @@ use eframe::egui;
 
 use super::App;
 use crate::align::job as align_job;
+use crate::autofix::flip;
 use crate::model::piece::Piece;
 use crate::ui::sidebar::Tone;
 
@@ -43,11 +44,27 @@ impl App {
         }
         self.canvas.set_cropping(false);
         self.sheet.remember(if all { "auto-fix all & align" } else { "auto-fix selected" });
+        self.sheet.turned &= !all;
         self.failures.clear();
         self.auto = Some(Auto { all, guess: false, load_problems: None });
         self.say("Auto-Fix\u{2026}", Tone::Plain);
         let task = align_job::Task::Auto { pieces: self.sheet.pieces.clone(), targets, grid: (self.sheet.rows, self.sheet.cols, self.sheet.overlap), align: all };
         self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
+    }
+
+    /// "Turn layout 180°" (html `turnLayout180`, 4573).
+    pub(super) fn turn_layout(&mut self) {
+        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+            return;
+        }
+        if !self.sheet.pieces.iter().any(|p| p.visible) {
+            return;
+        }
+        self.sheet.remember("turn layout 180\u{b0}");
+        flip::turn_around(&mut self.sheet.pieces);
+        self.sheet.turned = !self.sheet.turned;
+        self.canvas.fit_wanted = true;
+        self.say("Layout turned 180\u{b0}.", Tone::Ok);
     }
 
     /// The last message of an Auto-Fix that was not cancelled.
@@ -64,7 +81,7 @@ impl App {
         }
         parts.extend(self.failures.iter().cloned());
         if auto.guess {
-            parts.push("Which way is up is a best guess: check it, and use the 90\u{b0} buttons if needed.".to_string());
+            parts.push("Which way is up is a best guess: if everything is upside down, press \u{201c}Turn layout 180\u{b0}\u{201d}.".to_string());
         }
         let bad = weak || !self.failures.is_empty() || auto.load_problems.is_some();
         parts.extend(auto.load_problems);

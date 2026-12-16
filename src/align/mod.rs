@@ -22,11 +22,15 @@ pub struct Params {
     pub range: f64,
     /// Run Auto-Fix All & Align after scans are added.
     pub auto_load: bool,
+    /// Auto-Fix: margin inside the found page edge, percent.
+    pub inset: f64,
+    /// Auto-Fix: largest blurry strip that may be cropped, percent. 0: off.
+    pub soft: f64,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, inset: 1.0, soft: 3.0 }
     }
 }
 
