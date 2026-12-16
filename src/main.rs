@@ -2,6 +2,7 @@
 
 mod app;
 mod io;
+mod load;
 mod model;
 mod ui;
 

@@ -9,6 +9,7 @@ eframe = { version = "0.38", default-features = false, features = ["wgpu_no_defa
 wgpu = { version = "30", default-features = false, features = ["dx12", "parking_lot"] } # DX12 backend only (main.rs)
 png = { version = "0.18", default-features = false }
 zune-jpeg = "0.5.15"
+rfd = { version = "0.18.0", default-features = false }
 
 [profile.release]
 lto = "fat"

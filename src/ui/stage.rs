@@ -1,18 +1,27 @@
-//! The canvas area. With no scans loaded it shows the drop card.
+//! The canvas area. With no scans loaded it shows the drop card; the canvas itself is not ported yet.
 
-use eframe::egui::{self, pos2, vec2, Align2, Pos2, Rect, Shape, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Shape, Stroke};
 
 use super::{glyph, theme};
 
 const CARD: egui::Vec2 = vec2(440.0, 200.0);
 const RADIUS: f32 = 16.0;
 
-pub fn show(ui: &mut egui::Ui) {
+/// Shows the drop card while the sheet is empty. Returns true when the card was clicked.
+pub fn show(ui: &mut egui::Ui, empty: bool) -> bool {
+    let mut clicked = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+        if !empty {
+            return;
+        }
         let area = ui.max_rect();
-        drop_card(ui.painter(), Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0))));
+        let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));
+        drop_card(ui.painter(), card);
+        let response = ui.interact(card, ui.id().with("drop card"), Sense::click());
+        clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
     });
+    clicked
 }
 
 fn drop_card(painter: &egui::Painter, card: Rect) {

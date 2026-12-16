@@ -1,4 +1,4 @@
-//! The left column: one collapsible card per step. The cards are empty until their features are ported.
+//! The left column: one collapsible card per step. Only the Scans card has content so far.
 
 use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Shape, Stroke};
 
@@ -31,20 +31,27 @@ impl Sidebar {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui) {
+    /// Returns true when "Add scans" was pressed.
+    pub fn show(&mut self, ui: &mut egui::Ui, status: &str, count: usize) -> bool {
+        let mut add = false;
         let frame = egui::Frame::new().fill(theme::SURF).inner_margin(PADDING);
         egui::Panel::left("sidebar").exact_size(WIDTH).resizable(false).frame(frame).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
-                for card in &mut self.cards {
-                    show_card(ui, card);
+                for (i, card) in self.cards.iter_mut().enumerate() {
+                    show_card(ui, card, |ui| {
+                        if i == 0 {
+                            scans_body(ui, status, count, &mut add);
+                        }
+                    });
                 }
             });
         });
+        add
     }
 }
 
-fn show_card(ui: &mut egui::Ui, card: &mut Card) {
+fn show_card(ui: &mut egui::Ui, card: &mut Card, body: impl FnOnce(&mut egui::Ui)) {
     let frame = egui::Frame::new().stroke(Stroke::new(1.0, theme::LINE)).corner_radius(RADIUS);
     frame.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -68,7 +75,20 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card) {
             card.open = !card.open;
         }
         if card.open {
-            ui.add_space(14.0);
+            egui::Frame::new().inner_margin(PADDING).show(ui, body);
         }
     });
+}
+
+fn scans_body(ui: &mut egui::Ui, status: &str, count: usize, add: &mut bool) {
+    ui.spacing_mut().item_spacing.y = 8.0;
+    if ui.button("Add scans").clicked() {
+        *add = true;
+    }
+    if count > 0 {
+        ui.label(format!("{count} scan(s) on the sheet."));
+    }
+    if !status.is_empty() {
+        ui.label(status);
+    }
 }
