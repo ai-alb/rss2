@@ -1,0 +1,72 @@
+//! The grid of cells: how big it is and where each cell puts its piece.
+
+use super::piece::Piece;
+
+pub const MAX_SCANS: usize = 36;
+
+/// Provisional (rows, columns) for `n` scans; Auto-Fix finds the real grid from the pictures.
+pub fn provisional(n: usize) -> (usize, usize) {
+    if n <= 3 {
+        return (1, n);
+    }
+    let mut cols = 1;
+    while cols * cols < n {
+        cols += 1;
+    }
+    (n.div_ceil(cols), cols)
+}
+
+/// The grid to use when the sheet will hold `n` scans: never smaller than the current one.
+pub fn grown(n: usize, rows: usize, cols: usize) -> (usize, usize) {
+    let (r, c) = provisional(n);
+    let (mut r, mut c) = (r.max(rows).max(1), c.max(cols).max(1));
+    while r * c < n {
+        if c <= r {
+            c += 1;
+        } else {
+            r += 1;
+        }
+    }
+    (r, c)
+}
+
+/// The smallest grid that holds `pieces`; an empty sheet shows one row of two cells.
+pub fn trimmed(pieces: &[Piece]) -> (usize, usize) {
+    if pieces.is_empty() {
+        return (1, 2);
+    }
+    let rows = pieces.iter().map(|p| p.row + 1).max().unwrap_or(1);
+    let cols = pieces.iter().map(|p| p.col + 1).max().unwrap_or(1);
+    (rows, cols)
+}
+
+/// Empty cells, row by row.
+pub fn free_cells(pieces: &[Piece], rows: usize, cols: usize) -> Vec<(usize, usize)> {
+    let cells = (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c)));
+    cells.filter(|&(r, c)| !pieces.iter().any(|p| p.row == r && p.col == c)).collect()
+}
+
+/// Where the piece of `cell` starts: neighbours overlap by `overlap` percent. `pieces` includes that piece.
+pub fn cell_centre(pieces: &[Piece], rows: usize, cols: usize, overlap: f64, cell: (usize, usize)) -> (f64, f64) {
+    let mut widths = vec![0.0_f64; cols];
+    let mut heights = vec![0.0_f64; rows];
+    for p in pieces {
+        let (w, h) = p.extent();
+        if let Some(v) = widths.get_mut(p.col) {
+            *v = v.max(w);
+        }
+        if let Some(v) = heights.get_mut(p.row) {
+            *v = v.max(h);
+        }
+    }
+    let step = 1.0 - overlap / 100.0;
+    (axis(&widths, cell.1, step), axis(&heights, cell.0, step))
+}
+
+/// Centre of entry `at` along one axis. Empty rows or columns count as the average of the others.
+fn axis(sizes: &[f64], at: usize, step: f64) -> f64 {
+    let used: Vec<f64> = sizes.iter().copied().filter(|&v| v > 0.0).collect();
+    let average = if used.is_empty() { 0.0 } else { used.iter().sum::<f64>() / used.len() as f64 };
+    let before: f64 = sizes.iter().take(at).map(|&v| if v > 0.0 { v } else { average } * step).sum();
+    before + sizes.get(at).copied().unwrap_or(0.0) / 2.0
+}
