@@ -1,12 +1,12 @@
 //! The Export card (html 298-332) with the size line and the Download button (html 334-339).
-//! v0.10 has what the export does so far: size, colour, format, name, seam, DPI, max size.
+//! Size, colour, format, name, paper levelling, clean scan noise, seam, DPI, max size.
 
 use eframe::egui::{self, Rect, RichText, UiBuilder};
 
 use super::piece::{button, columns, labelled, number};
 use super::sidebar::{self, Action};
 use super::{glyph, theme};
-use crate::export::plan::{Format, Plan, Seam, Settings, SCALES};
+use crate::export::plan::{Format, Plan, Seam, Settings, BOOSTS, COLOURS, SCALES};
 use crate::model::sheet::Sheet;
 
 const CONTROL: f32 = 34.0;
@@ -21,6 +21,21 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
     choose(ui, format[0], "export-format", &mut s.format, &formats);
     let name = labelled(ui, &["File name"]);
     text_field(ui, name[0], &mut s.name);
+
+    let tip = "Even out the paper tone between pieces so the white matches across seams.";
+    ui.add(egui::Checkbox::new(&mut s.level, "Level paper tone (match white across pieces)")).on_hover_text(tip);
+    if s.level {
+        // html `#lvlAmt`: 0 to 100 in steps of 5
+        ui.label(RichText::new(format!("Level strength: {:.0} %", s.level_pct)).size(10.36).color(theme::MUTED));
+        ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(40.0);
+        let tip = "How far the paper is pulled towards white. 100 % = fully levelled, 0 % = untouched.";
+        ui.add(egui::Slider::new(&mut s.level_pct, 0.0..=100.0).step_by(5.0).show_value(false)).on_hover_text(tip);
+    }
+    // html `syncExportUI`: only for PNG in colour
+    if s.clean_applies() {
+        let tip = "Turn paper white and reduce the image to a limited palette. Much smaller PNG (PNG only).";
+        ui.add(egui::Checkbox::new(&mut s.clean, "Clean scan noise (keeps colour, much smaller PNG)")).on_hover_text(tip);
+    }
 
     egui::CollapsingHeader::new("Advanced").default_open(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -40,6 +55,11 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
             if let Some(v) = number(ui, one[0], s.dpi, 0, 1.0) {
                 s.dpi = v.clamp(30.0, 2400.0);
             }
+        }
+        if s.clean_applies() && s.clean {
+            let two = labelled(ui, &["Colours kept", "Colour boost"]);
+            choose(ui, two[0], "export-colours", &mut s.clean_colours, &COLOURS);
+            choose(ui, two[1], "export-boost", &mut s.clean_boost, &BOOSTS);
         }
         // PNG has no size limit (html `syncExportUI`)
         if s.format != Format::Png {
@@ -64,8 +84,14 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
         if button(ui, row[0], None, "Cancel", false, "Stop the export (Esc).") {
             *action = Some(Action::CancelExport);
         }
-    } else if button(ui, row[0], Some(glyph::Glyph::Download), "Download", true, "Stitch the pieces and save the image (format as chosen above).") {
-        *action = Some(Action::Export);
+    } else {
+        if button(ui, row[0], Some(glyph::Glyph::Download), "Download", true, "Stitch the pieces and save the image (format as chosen above).") {
+            *action = Some(Action::Export);
+        }
+        let pdf = columns(ui, 1);
+        if button(ui, pdf[0], None, "Download as PDF", false, "Same image, same encoding, wrapped in a one-page PDF (not re-compressed).") {
+            *action = Some(Action::ExportPdf);
+        }
     }
 }
 
@@ -87,7 +113,7 @@ fn choose<T: Copy + PartialEq>(ui: &mut egui::Ui, rect: Rect, id: &str, current:
 fn text_field(ui: &mut egui::Ui, rect: Rect, text: &mut String) {
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         sidebar::field_style(ui);
-        let edit = egui::TextEdit::singleline(text).hint_text("stitched-plan").desired_width(rect.width()).vertical_align(egui::Align::Center);
+        let edit = egui::TextEdit::singleline(text).hint_text("stitched-plan").desired_width(rect.width()).align(egui::Align2::LEFT_CENTER);
         ui.put(rect, edit);
     });
 }

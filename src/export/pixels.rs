@@ -49,7 +49,7 @@ fn copy_crop(scan: &Scan, l: usize, t: usize, cw: usize, ch: usize) -> Vec<u8> {
 
 /// For each of `dst` output cells the source cells it covers and their weights (sum 1): box filter
 /// with fractional edges.
-fn spans(src: usize, dst: usize) -> Vec<(usize, Vec<f32>)> {
+pub(super) fn spans(src: usize, dst: usize) -> Vec<(usize, Vec<f32>)> {
     let k = src as f64 / dst as f64;
     (0..dst)
         .map(|i| {

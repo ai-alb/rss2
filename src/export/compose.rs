@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use super::level;
 use super::pixels::{self, byte, PieceData};
 use super::plan::{Plan, Seam};
 use crate::io::decode::Scan;
@@ -118,6 +119,7 @@ fn js_round(v: f64) -> f64 {
 pub fn layers(
     pieces: &[(Piece, Arc<Scan>)],
     plan: &Plan,
+    level_pct: Option<f64>,
     cancel: &AtomicBool,
     say: &dyn Fn(String),
 ) -> Result<Vec<Layer>, Stop> {
@@ -128,7 +130,11 @@ pub fn layers(
             return Err(Stop::Cancelled);
         }
         say(format!("Preparing R{}C{}\u{2026}", p.row + 1, p.col + 1));
-        let data = pixels::piece_data(p, scan, if sc < 1.0 { sc } else { 1.0 });
+        let mut data = pixels::piece_data(p, scan, if sc < 1.0 { sc } else { 1.0 });
+        if let Some(pct) = level_pct {
+            say(format!("Levelling paper tone of R{}C{}\u{2026}", p.row + 1, p.col + 1));
+            level::level(&mut data, pct);
+        }
         let (cw, ch) = p.cropped();
         let (cw, ch) = (f64::from(cw), f64::from(ch));
         let half = (cw * sc / 2.0, ch * sc / 2.0);

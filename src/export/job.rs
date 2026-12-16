@@ -10,8 +10,10 @@ use std::time::Instant;
 
 use eframe::egui;
 
+use super::clean;
 use super::compose::{self, Scene, Stop};
 use super::encode::{self, Picture};
+use super::pdf;
 use super::plan::{self, Format, Plan, Seam, Settings};
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
@@ -43,7 +45,7 @@ impl Exporter {
     }
 
     /// Starts an export of these visible pieces (drawing order). `folder` is where the save dialog opens.
-    pub fn start(&mut self, ctx: &egui::Context, pieces: Vec<(Piece, Arc<Scan>)>, plan: Plan, settings: Settings, folder: Option<PathBuf>) {
+    pub fn start(&mut self, ctx: &egui::Context, pieces: Vec<(Piece, Arc<Scan>)>, plan: Plan, settings: Settings, folder: Option<PathBuf>, as_pdf: bool) {
         if self.busy() {
             return;
         }
@@ -57,7 +59,7 @@ impl Exporter {
                 let _ = tx.send(event);
                 ctx.request_repaint();
             };
-            let end = match export(&send, &cancel, &pieces, &plan, &settings, folder.as_deref()) {
+            let end = match export(&send, &cancel, &pieces, &plan, &settings, folder.as_deref(), as_pdf) {
                 Ok(text) => Event::Done { text: text.0, bad: text.1, saved: true },
                 Err(Stop::Cancelled) => Event::Done { text: "Export cancelled.".to_string(), bad: false, saved: false },
                 Err(Stop::Failed(text)) => Event::Done { text, bad: true, saved: false },
@@ -106,11 +108,12 @@ fn export(
     plan: &Plan,
     s: &Settings,
     folder: Option<&Path>,
+    as_pdf: bool,
 ) -> Result<(String, bool), Stop> {
     let say = |text: String| send(Event::Working(text));
     let started = Instant::now();
     let rgb = {
-        let layers = compose::layers(pieces, plan, cancel, &say)?;
+        let layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, &say)?;
         let scene = Scene { w: plan.w as usize, h: plan.h as usize, layers: &layers, seam: s.seam, blend: s.blend_px.max(0.0) * plan.sc };
         let verb = if s.seam == Seam::Blend { "Blending seams" } else { "Drawing" };
         let rgb = scene.render(cancel, &|done, all| say(format!("{verb}\u{2026} {} %", done * 100 / all.max(1))))?;
@@ -131,8 +134,19 @@ fn export(
     let mut bad = false;
     let mut chosen: Option<(Vec<u8>, &str)> = None;
     if s.format != Format::Jpeg {
+        // Clean scan noise: paper white, palette PNG (colour only, html 2095-2100)
+        let palette = if s.clean && s.clean_applies() {
+            say("Cleaning scan palette\u{2026}".to_string());
+            Some(clean::build(&pic.data, usize::from(s.clean_colours), s.clean_boost, cancel)?)
+        } else {
+            None
+        };
         say("Encoding PNG\u{2026}".to_string());
-        let png = encode::png(&pic, dpi).map_err(Stop::Failed)?;
+        let png = match &palette {
+            Some(pal) => encode::png_indexed(pic.w, pic.h, &pal.map(&pic.data), &pal.plte, dpi),
+            None => encode::png(&pic, dpi),
+        }
+        .map_err(Stop::Failed)?;
         if s.format == Format::Png || png.len() <= max {
             if png.len() > max {
                 msg = format!("Over your {} MB limit: use Auto, Grayscale or a smaller output size.", mb(max));
@@ -166,12 +180,24 @@ fn export(
     if cancel.load(Ordering::Relaxed) {
         return Err(Stop::Cancelled);
     }
+    // PDF: the encoded bytes go in as they are (html 2185)
+    let embedded = data.len();
+    let (data, out_ext) = if as_pdf {
+        say("Building PDF\u{2026}".to_string());
+        (pdf::wrap(&data, ext == "png", plan.w, plan.h, dpi).map_err(Stop::Failed)?, "pdf")
+    } else {
+        (data, ext)
+    };
 
     // where to save: the folder of the scans, the name from the field (design D5)
-    let file = format!("{}.{ext}", plan::safe_filename(&s.name));
+    let file = format!("{}.{out_ext}", plan::safe_filename(&s.name));
     say("Choose where to save the image.".to_string());
-    let kind = if ext == "png" { "PNG image" } else { "JPEG image" };
-    let mut dialog = rfd::FileDialog::new().set_title("Save the stitched image").set_file_name(file.clone()).add_filter(kind, &[ext]);
+    let kind = match out_ext {
+        "png" => "PNG image",
+        "pdf" => "PDF document",
+        _ => "JPEG image",
+    };
+    let mut dialog = rfd::FileDialog::new().set_title("Save the stitched image").set_file_name(file.clone()).add_filter(kind, &[out_ext]);
     if let Some(dir) = folder {
         dialog = dialog.set_directory(dir);
     }
@@ -180,6 +206,9 @@ fn export(
 
     let saved = path.file_name().map_or(file, |n| n.to_string_lossy().into_owned());
     let mut text = format!("{saved}: {} MB, {} \u{d7} {} px.", mb(data.len()), plan.w, plan.h);
+    if as_pdf {
+        text.push_str(&format!(" {} embedded as is ({} MB), not re-compressed.", ext.to_uppercase(), mb(embedded)));
+    }
     if !msg.is_empty() {
         text.push(' ');
         text.push_str(msg.trim());

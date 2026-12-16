@@ -54,6 +54,8 @@ pub enum Action {
     Piece(PieceAction),
     /// Stitch and save the image.
     Export,
+    /// The same image wrapped in a one page PDF.
+    ExportPdf,
     CancelExport,
 }
 

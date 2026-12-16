@@ -35,9 +35,24 @@ pub struct Settings {
     /// Resolution written into the file.
     pub dpi: f64,
     pub max_mb: f64,
+    /// Even out the paper tone of each piece (html `#lvl`).
+    pub level: bool,
+    /// Strength of the levelling in percent (html `#lvlAmt`).
+    pub level_pct: f64,
+    /// Clean scan noise: paper white, palette PNG (html `#clean`).
+    pub clean: bool,
+    /// Palette size (html `#cleanN`).
+    pub clean_colours: u16,
+    /// Colour boost of the clean palette, 1 = off (html `#cleanB`).
+    pub clean_boost: f64,
 }
 
 impl Settings {
+    /// Clean scan noise applies to PNG output in colour only (html `syncExportUI` 1005-1014).
+    pub fn clean_applies(&self) -> bool {
+        self.format != Format::Jpeg && !self.gray
+    }
+
     pub fn new() -> Self {
         Self {
             scale: 1.0,
@@ -48,9 +63,20 @@ impl Settings {
             blend_px: 40.0,
             dpi: 300.0,
             max_mb: 10.0,
+            level: true,
+            level_pct: 5.0,
+            clean: true,
+            clean_colours: 256,
+            clean_boost: 1.0,
         }
     }
 }
+
+/// Palette sizes of the drop-down (html `#cleanN`).
+pub const COLOURS: [(u16, &str); 3] = [(256, "256 (best colour)"), (128, "128"), (64, "64 (smallest)")];
+
+/// Colour boost of the drop-down (html `#cleanB`).
+pub const BOOSTS: [(f64, &str); 3] = [(1.0, "Off"), (1.35, "Medium"), (1.7, "Strong")];
 
 /// Output sizes of the drop-down: factor and text.
 pub const SCALES: [(f64, &str); 4] = [(1.0, "100 % (full)"), (0.75, "75 %"), (0.5, "50 %"), (0.25, "25 %")];

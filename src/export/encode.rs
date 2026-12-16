@@ -22,15 +22,28 @@ const ROUNDS: usize = 6;
 
 /// PNG with the resolution in the pHYs chunk (html `encodePng`, `addPhys`).
 pub fn png(pic: &Picture, dpi: f64) -> Result<Vec<u8>, String> {
-    let mut out: Vec<u8> = Vec::with_capacity(pic.data.len() / 2 + 1024);
+    let color = if pic.gray { png::ColorType::Grayscale } else { png::ColorType::Rgb };
+    png_bytes(pic.w, pic.h, color, None, &pic.data, dpi)
+}
+
+/// Palette PNG: one byte per pixel, `plte` = the palette (3 bytes per entry), `indices` = entry per pixel.
+pub fn png_indexed(w: u32, h: u32, indices: &[u8], plte: &[u8], dpi: f64) -> Result<Vec<u8>, String> {
+    png_bytes(w, h, png::ColorType::Indexed, Some(plte), indices, dpi)
+}
+
+fn png_bytes(w: u32, h: u32, color: png::ColorType, palette: Option<&[u8]>, data: &[u8], dpi: f64) -> Result<Vec<u8>, String> {
+    let mut out: Vec<u8> = Vec::with_capacity(data.len() / 2 + 1024);
     {
-        let mut enc = png::Encoder::new(&mut out, pic.w, pic.h);
-        enc.set_color(if pic.gray { png::ColorType::Grayscale } else { png::ColorType::Rgb });
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(color);
         enc.set_depth(png::BitDepth::Eight);
+        if let Some(plte) = palette {
+            enc.set_palette(plte);
+        }
         let ppm = (dpi / 0.0254).round().clamp(1.0, f64::from(u32::MAX)) as u32;
         enc.set_pixel_dims(Some(png::PixelDimensions { xppu: ppm, yppu: ppm, unit: png::Unit::Meter }));
         let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(&pic.data).map_err(|e| e.to_string())?;
+        writer.write_image_data(data).map_err(|e| e.to_string())?;
         writer.finish().map_err(|e| e.to_string())?;
     }
     Ok(out)

@@ -185,7 +185,7 @@ impl App {
     }
 
     /// Stitches the visible pieces and saves the picture, on a worker thread (html `runExport`).
-    fn export(&mut self, ctx: &egui::Context) {
+    fn export(&mut self, ctx: &egui::Context, as_pdf: bool) {
         if self.exporter.busy() {
             return;
         }
@@ -203,12 +203,13 @@ impl App {
             self.sheet.pieces.iter().filter(|p| p.visible).filter_map(|p| Some((p.clone(), Arc::clone(self.sheet.images.get(&p.id)?)))).collect();
         let folder = self.sheet.pieces.iter().find_map(|p| self.sheet.images.get(&p.id)?.folder.clone());
         self.say("Rendering\u{2026} large plans can take a few seconds.", Tone::Plain);
-        self.exporter.start(ctx, pieces, plan, settings, folder);
+        self.exporter.start(ctx, pieces, plan, settings, folder, as_pdf);
     }
 
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
-            Action::Export => self.export(ctx),
+            Action::Export => self.export(ctx, false),
+            Action::ExportPdf => self.export(ctx, true),
             Action::CancelExport => self.exporter.cancel(),
             Action::Piece(PieceAction::Replace) => {
                 if let Some(cell) = self.sheet.selected().map(|p| (p.row, p.col)) {
