@@ -16,7 +16,7 @@ pub fn remove_all(ctx: &egui::Context, count: usize) -> Option<bool> {
         .stroke(Stroke::new(1.0, theme::LINE2))
         .corner_radius(12)
         .inner_margin(18);
-    let modal = egui::Modal::new(egui::Id::new("remove all")).frame(frame).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("remove all")).frame(frame).show(ctx, |ui| {
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing.y = 16.0;
         ui.label(format!("Remove all {count} loaded scan(s)? This cannot be undone."));

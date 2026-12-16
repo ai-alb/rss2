@@ -7,3 +7,4 @@ pub mod grid;
 pub mod natsort;
 pub mod piece;
 pub mod sheet;
+pub mod undo;

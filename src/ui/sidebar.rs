@@ -37,6 +37,7 @@ pub enum Action {
     AddOne(usize, usize),
     ResetLayout,
     RemoveAll,
+    Undo,
 }
 
 pub struct Sidebar {
@@ -68,6 +69,8 @@ impl Sidebar {
                     show_card(ui, card, |ui| {
                         if i == 0 {
                             scans_body(ui, &mut self.map, sheet, status, &mut action);
+                        } else if i == 1 {
+                            align_body(ui, sheet, &mut action);
                         }
                     });
                 }
@@ -192,6 +195,37 @@ pub fn delete_button(ui: &mut egui::Ui, rect: Rect, text: &str, danger: bool, ti
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let response = if tip.is_empty() { response } else { response.on_hover_text(tip) };
     response.clicked()
+}
+
+/// Html lines 264-270. Only Undo so far; the align buttons come with the aligner.
+fn align_body(ui: &mut egui::Ui, sheet: &Sheet, action: &mut Option<Action>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+    if undo_button(ui, rect, sheet.undo_label()) {
+        *action = Some(Action::Undo);
+    }
+}
+
+/// Full width button with the undo arrow, greyed out while there is nothing to undo.
+fn undo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> bool {
+    const ICON: f32 = 13.85;
+    const GAP: f32 = 7.0;
+    let enabled = last.is_some();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect, ui.make_persistent_id("undo"), sense);
+    let fill = if enabled && response.hovered() { theme::SURF3 } else { theme::SURF2 };
+    // html `button:disabled`: opacity .4
+    let opacity = if enabled { 1.0 } else { 0.4 };
+    let text = theme::fade(theme::TEXT, opacity);
+    let painter = ui.painter();
+    let line = Stroke::new(1.0, theme::fade(theme::LINE2, opacity));
+    painter.rect(rect, 8.0, theme::fade(fill, opacity), line, StrokeKind::Inside);
+    let at = pos2(rect.center().x + (ICON + GAP) / 2.0, rect.center().y);
+    let shown = painter.text(at, Align2::CENTER_CENTER, "Undo", theme::regular(12.04), text);
+    let icon = Rect::from_center_size(pos2(shown.left() - GAP - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
+    glyph::draw(painter, icon, glyph::Glyph::Undo, text);
+    let tip = last.map_or_else(|| "Nothing to undo (Ctrl+Z).".to_string(), |l| format!("Undo {l} (Ctrl+Z)."));
+    let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
+    response.on_hover_text(tip).clicked() && enabled
 }
 
 /// Html `button.tint`: accent tinted, upload icon left of the text. Returns true when clicked.

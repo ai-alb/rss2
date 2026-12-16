@@ -5,7 +5,17 @@ use std::sync::Arc;
 
 use super::grid::{self, MAX_SCANS};
 use super::piece::Piece;
+use super::undo::History;
 use crate::io::decode::Scan;
+
+/// What undo brings back. The pixels are shared with the sheet, not copied.
+struct Snapshot {
+    pieces: Vec<Piece>,
+    images: HashMap<u32, Arc<Scan>>,
+    rows: usize,
+    cols: usize,
+    sel: Option<u32>,
+}
 
 pub struct Sheet {
     pub pieces: Vec<Piece>,
@@ -18,11 +28,12 @@ pub struct Sheet {
     /// The selected piece.
     pub sel: Option<u32>,
     next_id: u32,
+    history: History<Snapshot>,
 }
 
 impl Sheet {
     pub fn new() -> Self {
-        Self { pieces: Vec::new(), images: HashMap::new(), rows: 1, cols: 2, overlap: 10.0, sel: None, next_id: 1 }
+        Self { pieces: Vec::new(), images: HashMap::new(), rows: 1, cols: 2, overlap: 10.0, sel: None, next_id: 1, history: History::new() }
     }
 
     /// How many more scans fit.
@@ -34,6 +45,10 @@ impl Sheet {
     pub fn add_many(&mut self, scans: Vec<(String, Scan)>) -> usize {
         let take = scans.len().min(self.room());
         let skipped = scans.len() - take;
+        if take == 0 {
+            return skipped;
+        }
+        self.remember("add scans");
         let (rows, cols) = grid::grown(self.pieces.len() + take, self.rows, self.cols);
         self.rows = rows;
         self.cols = cols;
@@ -55,6 +70,7 @@ impl Sheet {
         if self.room() == 0 || self.pieces.iter().any(|p| p.row == row && p.col == col) {
             return false;
         }
+        self.remember("add scan");
         self.rows = self.rows.max(row + 1);
         self.cols = self.cols.max(col + 1);
         self.place(name, scan, row, col);
@@ -80,6 +96,10 @@ impl Sheet {
     /// Moves every piece back to where the grid layout puts it and forgets alignment results.
     /// Rotation and crop are kept.
     pub fn reset_layout(&mut self) {
+        if self.pieces.is_empty() {
+            return;
+        }
+        self.remember("reset layout");
         for i in 0..self.pieces.len() {
             let cell = (self.pieces[i].row, self.pieces[i].col);
             let at = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, cell);
@@ -91,12 +111,40 @@ impl Sheet {
         }
     }
 
-    /// Removes every scan. The rough overlap stays.
+    /// Takes back the last change and returns its name. The rough overlap stays as it is.
+    pub fn undo(&mut self) -> Option<&'static str> {
+        let (label, s) = self.history.pop()?;
+        self.pieces = s.pieces;
+        self.images = s.images;
+        self.rows = s.rows;
+        self.cols = s.cols;
+        self.sel = s.sel;
+        Some(label)
+    }
+
+    /// What `undo` would take back.
+    pub fn undo_label(&self) -> Option<&'static str> {
+        self.history.label()
+    }
+
+    fn remember(&mut self, label: &'static str) {
+        let state = Snapshot {
+            pieces: self.pieces.clone(),
+            images: self.images.clone(),
+            rows: self.rows,
+            cols: self.cols,
+            sel: self.sel,
+        };
+        self.history.push(label, state);
+    }
+
+    /// Removes every scan and the undo steps (this cannot be undone). The rough overlap stays.
     pub fn clear(&mut self) {
         self.pieces.clear();
         self.images.clear();
         self.sel = None;
         self.rows = 1;
         self.cols = 2;
+        self.history.clear();
     }
 }

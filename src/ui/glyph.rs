@@ -8,6 +8,7 @@ pub enum Glyph {
     Target,
     Download,
     Upload,
+    Undo,
 }
 
 /// Draws `glyph` filling `rect` (square), with the html's stroke width of 2 units in 24.
@@ -36,6 +37,20 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
             &[(21.0, 15.0), (21.0, 19.0), (19.0, 21.0), (5.0, 21.0), (3.0, 19.0), (3.0, 15.0)],
             &[(17.0, 8.0), (12.0, 3.0), (7.0, 8.0)],
             &[(12.0, 3.0), (12.0, 15.0)],
+        ],
+        Glyph::Undo => &[
+            &[(9.0, 14.0), (4.0, 9.0), (9.0, 4.0)],
+            &[
+                (4.0, 9.0),
+                (14.5, 9.0),
+                (17.25, 9.74),
+                (19.26, 11.75),
+                (20.0, 14.5),
+                (19.26, 17.25),
+                (17.25, 19.26),
+                (14.5, 20.0),
+                (11.0, 20.0),
+            ],
         ],
     };
     for line in lines {

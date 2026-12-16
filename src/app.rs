@@ -105,8 +105,20 @@ impl App {
         }
     }
 
+    fn undo(&mut self) {
+        // a load that is still decoding would land in a sheet it was not aimed at
+        if self.loader.busy() {
+            self.say("Still loading the previous scans...", Tone::Plain);
+            return;
+        }
+        if let Some(label) = self.sheet.undo() {
+            self.say(format!("Undid {label}."), Tone::Ok);
+        }
+    }
+
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
+            Action::Undo => self.undo(),
             Action::AddMany => self.start(ctx, None, None),
             Action::AddOne(row, col) => self.start(ctx, Some((row, col)), None),
             Action::ResetLayout => {
@@ -140,6 +152,17 @@ impl eframe::App for App {
         // nothing is loaded while the question is open
         if !dropped.is_empty() && !self.confirming {
             self.start(&ctx, None, Some(dropped));
+        }
+
+        // Ctrl+Z, unless a number is being typed or the question is open
+        let undo_key = !self.confirming
+            && !ctx.text_edit_focused()
+            && ui.input_mut(|i| {
+                let m = i.modifiers;
+                m.command && !m.shift && !m.alt && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)
+            });
+        if undo_key {
+            self.undo();
         }
 
         // order matters: the header spans the window, the sidebar takes the left of what is under it
