@@ -142,12 +142,26 @@ impl Run<'_> {
     /// Finds where `b` fits against `anchors`. `refine` skips the wide first pass and starts round
     /// the place the piece has now. Nothing is changed here.
     pub fn align(&mut self, b: &Piece, anchors: &[Piece], label: &str, refine: bool) -> Result<Found, Fail> {
+        self.search(b, anchors, label, refine, false)
+    }
+
+    /// As `align`, for a piece that Auto-Fix has already put on its overlap: the narrow search first,
+    /// and the full one when that is not clearly confirmed (html `opts.fast`).
+    pub fn align_fast(&mut self, b: &Piece, anchors: &[Piece], label: &str) -> Result<Found, Fail> {
+        match self.search(b, anchors, label, false, true) {
+            Err(Fail::Why(_)) => self.search(b, anchors, label, false, false),
+            other => other,
+        }
+    }
+
+    fn search(&mut self, b: &Piece, anchors: &[Piece], label: &str, refine: bool, fast: bool) -> Result<Found, Fail> {
         let longest = anchors.iter().map(long_side).fold(long_side(b), f64::max);
         let tilt = if self.params.rotate { self.params.max_tilt.max(0.0) } else { 0.0 };
         let list = levels(longest, self.params.range, tilt);
         let none = || Fail::Why("no usable overlap in the search range (or the overlap is blank)".to_string());
         let start = Pose { x: b.x, y: b.y, th: b.rot.to_radians() };
-        let from = if refine { 1.min(list.len() - 1) } else { 0 };
+        let fast = fast && list.len() > 1;
+        let from = if refine || fast { 1.min(list.len() - 1) } else { 0 };
         let mut found = if from == 0 {
             (self.say)(format!("{label} \u{b7} pass 1 of {}", list.len()));
             let (_, grid) = self.pass(b, anchors, &list[0], None, longest, tilt, start, true)?;
@@ -183,6 +197,15 @@ impl Run<'_> {
             return Err(none());
         }
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
+        if fast {
+            // good score, and a result well inside the narrow window
+            let c = found[0];
+            let reach = 0.8 * list[1].window / list[0].f;
+            let turned = (c.pose.th - start.th).to_degrees().abs();
+            if c.score < 0.6 || (c.pose.x - start.x).hypot(c.pose.y - start.y) > reach || (tilt > 0.0 && turned > 0.8 * tilt) {
+                return Err(Fail::Why("the fast start was not confirmed".to_string()));
+            }
+        }
 
         // the search resolves whole grid steps only: polish the winner
         (self.say)(format!("{label} \u{b7} sub-pixel polish"));

@@ -20,11 +20,13 @@ pub struct Params {
     pub max_tilt: f64,
     /// How far the search goes, as a share of the longest side.
     pub range: f64,
+    /// Run Auto-Fix All & Align after scans are added.
+    pub auto_load: bool,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2 }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true }
     }
 }
 

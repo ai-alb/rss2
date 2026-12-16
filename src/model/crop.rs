@@ -27,6 +27,14 @@ impl Piece {
         ((f64::from(k.r) - f64::from(k.l)) / 2.0, (f64::from(k.b) - f64::from(k.t)) / 2.0)
     }
 
+    /// Moves the piece so that the centre of its whole image lies at the sheet point.
+    pub fn set_image_centre(&mut self, x: f64, y: f64) {
+        let (u, v) = self.centre_shift();
+        let (s, c) = self.rot.to_radians().sin_cos();
+        self.x = x - (c * u - s * v);
+        self.y = y - (s * u + c * v);
+    }
+
     /// The image pixel under a sheet point.
     pub fn to_image(&self, x: f64, y: f64) -> (f64, f64) {
         let (cx, cy) = self.image_centre();
@@ -47,10 +55,7 @@ impl Piece {
     pub fn recrop(&mut self, crop: Crop) {
         let (wx, wy) = self.image_centre();
         self.crop = crop;
-        let (u, v) = self.centre_shift();
-        let (s, c) = self.rot.to_radians().sin_cos();
-        self.x = wx - (c * u - s * v);
-        self.y = wy - (s * u + c * v);
+        self.set_image_centre(wx, wy);
     }
 
     /// Sets one side of the crop, rounded and limited so that `MIN_LEFT` pixels stay.

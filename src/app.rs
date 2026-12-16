@@ -28,6 +28,8 @@ pub struct App {
     aligner: Aligner,
     /// Why pieces of the running alignment could not be placed.
     failures: Vec<String>,
+    /// The running job is an Auto-Fix.
+    auto: Option<Auto>,
     /// Scans of the running load, added to the sheet together when it is done.
     pending: Vec<(String, Scan)>,
     /// The line under the Scans card.
@@ -35,6 +37,10 @@ pub struct App {
     /// The "remove all scans?" question is open.
     confirming: bool,
 }
+
+mod auto;
+
+use auto::Auto;
 
 impl App {
     pub fn new() -> Self {
@@ -46,6 +52,7 @@ impl App {
             exporter: Exporter::new(),
             aligner: Aligner::default(),
             failures: Vec::new(),
+            auto: None,
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
             confirming: false,
@@ -95,7 +102,7 @@ impl App {
         self.start(ctx, None, Some(paths));
     }
 
-    fn handle(&mut self, event: Event) {
+    fn handle(&mut self, ctx: &egui::Context, event: Event) {
         match event {
             Event::Working(text) => self.say(text, Tone::Plain),
             Event::Scan(name, scan) => self.pending.push((name, scan)),
@@ -106,7 +113,18 @@ impl App {
                     return;
                 }
                 match target {
-                    Target::Many(_) => self.added_many(scans, skipped, problems),
+                    Target::Many(_) => {
+                        let loaded = !scans.is_empty();
+                        self.added_many(scans, skipped, problems);
+                        // html 562: scans that were added are arranged and aligned at once
+                        if loaded && self.sheet.pieces.len() > 1 && self.sidebar.align.auto_load {
+                            let problems = (self.status.tone == Tone::Bad).then(|| self.status.text.clone());
+                            self.auto_fix(ctx, true);
+                            if let Some(auto) = &mut self.auto {
+                                auto.load_problems = problems;
+                            }
+                        }
+                    }
                     Target::Cell(row, col) => self.added_one(scans, row, col, problems),
                 }
             }
@@ -189,8 +207,8 @@ impl App {
                     self.say("There is only one scan, so there is nothing to apply the crop to.", Tone::Plain);
                 }
             }
-            // needs the window, so `act` does it
-            PieceAction::Replace => {}
+            // these need the window, so `act` does them
+            PieceAction::Replace | PieceAction::AutoFix => {}
         }
     }
 
@@ -252,6 +270,7 @@ impl App {
         self.canvas.set_cropping(false);
         self.sheet.remember(if all { "align all" } else { "align selected" });
         self.failures.clear();
+        self.auto = None;
         self.say("Aligning\u{2026}", Tone::Plain);
         self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
     }
@@ -269,11 +288,31 @@ impl App {
                     p.warn = warn;
                 }
             }
+            align_job::Event::Arranged { pieces, rows, cols, guess } => {
+                for new in pieces {
+                    if let Some(p) = self.sheet.piece_mut(new.id) {
+                        *p = new;
+                    }
+                }
+                (self.sheet.rows, self.sheet.cols) = (rows, cols);
+                if let Some(auto) = &mut self.auto {
+                    auto.guess = guess;
+                }
+            }
             align_job::Event::Failed(why) => self.failures.push(why),
             align_job::Event::Done { cancelled, fit } => {
                 self.canvas.fit_wanted |= fit;
+                let auto = self.auto.take();
+                if auto.as_ref().is_some_and(|a| a.all) {
+                    // the same turn, written as 0..360
+                    for p in self.sheet.pieces.iter_mut().filter(|p| p.visible) {
+                        p.rot = p.rot.rem_euclid(360.0);
+                    }
+                }
                 if cancelled {
                     self.say("Cancelled.", Tone::Plain);
+                } else if let Some(auto) = auto {
+                    self.auto_done(auto);
                 } else if self.sheet.pieces.iter().any(|p| p.visible && p.warn) {
                     let mut text = "Weak match: check the seam".to_string();
                     for why in &self.failures {
@@ -296,6 +335,8 @@ impl App {
             Action::AlignSelected => self.align(ctx, false),
             Action::AlignAll => self.align(ctx, true),
             Action::CancelAlign => self.aligner.cancel(),
+            Action::AutoAll => self.auto_fix(ctx, true),
+            Action::Piece(PieceAction::AutoFix) => self.auto_fix(ctx, false),
             Action::Piece(PieceAction::Replace) => {
                 if let Some(cell) = self.sheet.selected().map(|p| (p.row, p.col)) {
                     self.start(ctx, Some(cell), None);
@@ -331,7 +372,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         for event in self.loader.poll() {
-            self.handle(event);
+            self.handle(&ctx, event);
         }
         for event in self.exporter.poll() {
             match event {

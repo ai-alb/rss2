@@ -1,0 +1,73 @@
+//! "Auto-Fix All & Align" and "Auto-Fix Selected": starting the run and its last message.
+
+use eframe::egui;
+
+use super::App;
+use crate::align::job as align_job;
+use crate::model::piece::Piece;
+use crate::ui::sidebar::Tone;
+
+/// What a running Auto-Fix says when it is done.
+pub(super) struct Auto {
+    /// Of all pieces, followed by the alignment. False: of the selected one only.
+    pub all: bool,
+    pub guess: bool,
+    /// What went wrong while the scans were loaded, kept for the last message.
+    pub load_problems: Option<String>,
+}
+
+impl App {
+    /// Starts "Auto-Fix All & Align" (`all`) or "Auto-Fix Selected" on a worker thread (html 4549-4571).
+    pub(super) fn auto_fix(&mut self, ctx: &egui::Context, all: bool) {
+        if self.aligner.busy() {
+            return;
+        }
+        if self.loader.busy() {
+            self.say("Still loading the previous scans...", Tone::Plain);
+            return;
+        }
+        if self.exporter.busy() {
+            self.say("Wait for the export to finish.", Tone::Plain);
+            return;
+        }
+        let targets: Vec<u32> = if all {
+            let mut visible: Vec<&Piece> = self.sheet.pieces.iter().filter(|p| p.visible).collect();
+            visible.sort_by_key(|p| (p.row, p.col));
+            visible.iter().map(|p| p.id).collect()
+        } else {
+            self.sheet.selected().map(|p| p.id).into_iter().collect()
+        };
+        if targets.is_empty() {
+            self.say(if all { "Load at least one scan." } else { "Select a piece first." }, Tone::Bad);
+            return;
+        }
+        self.canvas.set_cropping(false);
+        self.sheet.remember(if all { "auto-fix all & align" } else { "auto-fix selected" });
+        self.failures.clear();
+        self.auto = Some(Auto { all, guess: false, load_problems: None });
+        self.say("Auto-Fix\u{2026}", Tone::Plain);
+        let task = align_job::Task::Auto { pieces: self.sheet.pieces.clone(), targets, grid: (self.sheet.rows, self.sheet.cols, self.sheet.overlap), align: all };
+        self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
+    }
+
+    /// The last message of an Auto-Fix that was not cancelled.
+    pub(super) fn auto_done(&mut self, auto: Auto) {
+        let weak = auto.all && self.sheet.pieces.iter().any(|p| p.visible && p.warn);
+        let mut parts: Vec<String> = Vec::new();
+        if weak {
+            parts.push("Weak match: check the seam.".to_string());
+        } else if self.failures.is_empty() {
+            parts.push(match self.sheet.selected() {
+                Some(p) if !auto.all => format!("Auto-fixed R{}C{}.", p.row + 1, p.col + 1),
+                _ => "Auto-Fix & Align done.".to_string(),
+            });
+        }
+        parts.extend(self.failures.iter().cloned());
+        if auto.guess {
+            parts.push("Which way is up is a best guess: check it, and use the 90\u{b0} buttons if needed.".to_string());
+        }
+        let bad = weak || !self.failures.is_empty() || auto.load_problems.is_some();
+        parts.extend(auto.load_problems);
+        self.say(parts.join(" "), if bad { Tone::Bad } else { Tone::Ok });
+    }
+}

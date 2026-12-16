@@ -314,7 +314,7 @@ impl Sheet {
             let at = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, cell);
             let p = &mut self.pieces[i];
             (p.x, p.y) = at;
-            p.laid = at;
+            p.laid = p.image_centre();
             p.score = None;
             p.warn = false;
         }

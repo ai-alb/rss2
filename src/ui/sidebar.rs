@@ -65,6 +65,8 @@ pub enum Action {
     /// Align every visible piece.
     AlignAll,
     CancelAlign,
+    /// Turn and place every visible piece, then align them.
+    AutoAll,
 }
 
 pub struct Sidebar {
@@ -218,7 +220,7 @@ fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, action: &mut Option<Action>) {
     let (row, _) = ui.allocate_exact_size(vec2(width, LABEL + 4.0 + CONTROL), Sense::hover());
     let top = row.top() + LABEL + 4.0;
     let button = Rect::from_min_size(pos2(row.left(), top), vec2(half, CONTROL));
-    if tint_button(ui, button, "Add scans\u{2026}") {
+    if tint_button(ui, button, glyph::Glyph::Upload, "Add scans\u{2026}", "Choose the scan images. Any order, any rotation; you can also drop files anywhere on the window.") {
         *action = Some(Action::AddMany);
     }
     let left = row.left() + half + GAP;
@@ -300,8 +302,8 @@ pub(super) fn undo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> 
     response.on_hover_text(tip).clicked() && enabled
 }
 
-/// Html `button.tint`: accent tinted, upload icon left of the text. Returns true when clicked.
-fn tint_button(ui: &mut egui::Ui, rect: Rect, text: &str) -> bool {
+/// Html `button.tint`: accent tinted, icon left of the text. Returns true when clicked.
+pub(super) fn tint_button(ui: &mut egui::Ui, rect: Rect, mark: glyph::Glyph, text: &str, tip: &str) -> bool {
     const ICON: f32 = 13.85;
     const GAP: f32 = 7.0;
     let response = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
@@ -313,10 +315,10 @@ fn tint_button(ui: &mut egui::Ui, rect: Rect, text: &str) -> bool {
     let at = pos2(rect.center().x + (ICON + GAP) / 2.0, rect.center().y);
     let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::regular(12.04), theme::ACCENT_TEXT);
     let icon = Rect::from_center_size(pos2(shown.left() - GAP - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-    glyph::draw(painter, icon, glyph::Glyph::Upload, theme::ACCENT_TEXT);
+    glyph::draw(painter, icon, mark, theme::ACCENT_TEXT);
     response
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text("Choose the scan images. Any order, any rotation; you can also drop files anywhere on the window.")
+        .on_hover_text(tip)
         .clicked()
 }
 

@@ -13,6 +13,7 @@ use super::gray::Cache;
 use super::joint::solve;
 use super::one::{Fail, Found, Run};
 use super::{near_anchors, overlap, Params};
+use crate::autofix::arrange::{self, Stop};
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
 use crate::seams;
@@ -23,6 +24,9 @@ pub enum Task {
     One(Box<Piece>, Vec<Piece>),
     /// All of them, in row and column order; the first one stays where it is.
     All(Vec<Piece>),
+    /// Auto-Fix of the `targets`. `pieces` is the whole sheet, `grid` its rows, columns and overlap.
+    /// `align`: then align all visible pieces.
+    Auto { pieces: Vec<Piece>, targets: Vec<u32>, grid: (usize, usize, f64), align: bool },
 }
 
 pub enum Event {
@@ -30,6 +34,8 @@ pub enum Event {
     Working(String),
     /// A new state of one piece.
     Placed { id: u32, x: f64, y: f64, rot: f64, score: Option<f64>, warn: bool },
+    /// Auto-Fix has turned and placed the pieces.
+    Arranged { pieces: Vec<Piece>, rows: usize, cols: usize, guess: bool },
     /// A piece could not be placed.
     Failed(String),
     /// The run is over. `fit`: show the whole layout.
@@ -71,10 +77,11 @@ impl Aligner {
             };
             let say = |text: String| send(Event::Working(text));
             let mut run = Run { images: &images, params, cancel: &cancel, say: &say, cache: Cache::default() };
-            let fit = matches!(task, Task::All(_));
+            let fit = matches!(task, Task::All(_) | Task::Auto { align: true, .. });
             let result = match task {
                 Task::One(piece, others) => one(&mut run, *piece, &others, &send),
-                Task::All(pieces) => all(&mut run, pieces, &send),
+                Task::All(pieces) => all(&mut run, pieces, &[], &send),
+                Task::Auto { pieces, targets, grid, align } => auto(&mut run, pieces, &targets, grid, align, &send),
             };
             let cancelled = result.is_err();
             send(Event::Done { cancelled, fit: fit && !cancelled });
@@ -157,7 +164,27 @@ fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) 
     Ok(())
 }
 
-fn all(run: &mut Run, mut pieces: Vec<Piece>, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+/// Html `runAutoAll` (4554) and "Auto-Fix selected" (4549): arrange first, then align from there.
+fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize, f64), align: bool, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+    let done = match arrange::run(pieces, run.images, targets, align, grid, run.cancel, run.say) {
+        Ok(done) => done,
+        Err(Stop::Cancelled) => return Err(Cancelled),
+        Err(Stop::Why(why)) => {
+            send(Event::Failed(why));
+            return Ok(());
+        }
+    };
+    send(Event::Arranged { pieces: done.pieces.clone(), rows: done.rows, cols: done.cols, guess: done.guess });
+    let mut visible: Vec<Piece> = done.pieces.into_iter().filter(|p| p.visible).collect();
+    if !align || visible.len() < 2 {
+        return Ok(());
+    }
+    visible.sort_by_key(|p| (p.row, p.col));
+    all(run, visible, &done.matched, send)
+}
+
+/// `matched`: pieces that may start from the place they have now.
+fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
     if pieces.is_empty() {
         return Ok(());
     }
@@ -179,7 +206,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, send: &dyn Fn(Event)) -> Result<()
         let mut piece = pieces.remove(at);
         let anchors = near_anchors(&piece, &done, run.params.range);
         let name = label(&piece);
-        let result = run.align(&piece, &anchors, &name, false);
+        let result = if matched.contains(&piece.id) { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
         if report(&mut piece, result, send)? {
             done.push(piece);
         }

@@ -30,6 +30,8 @@ pub enum PieceAction {
     CropAll,
     /// Pick another image for this piece.
     Replace,
+    /// Turn this piece the way it fits the others.
+    AutoFix,
 }
 
 pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, action: &mut Option<Action>) {
@@ -105,6 +107,12 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         let tip = "Copy this piece\u{2019}s crop to every other piece.";
         if button(ui, all[0], None, "Apply crop to all pieces", false, tip) {
             *action = Some(Action::Piece(PieceAction::CropAll));
+        }
+
+        let auto = columns(ui, 1);
+        let tip = "Rotate this piece upright, the way it fits the other pieces.";
+        if sidebar::tint_button(ui, auto[0], glyph::Glyph::Zap, "Auto-Fix Selected", tip) {
+            *action = Some(Action::Piece(PieceAction::AutoFix));
         }
 
         // html `.row`: the checkbox takes its own width, the two buttons share the rest

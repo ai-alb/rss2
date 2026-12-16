@@ -19,6 +19,7 @@ pub enum Glyph {
     Scissors,
     Check,
     Image,
+    Zap,
 }
 
 /// Draws `glyph` filling `rect` (square), with the html's stroke width of 2 units in 24.
@@ -117,6 +118,7 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
             ],
             &[(21.0, 15.0), (16.0, 10.0), (5.0, 21.0)],
         ],
+        Glyph::Zap => &[&[(13.0, 2.0), (3.0, 14.0), (12.0, 14.0), (11.0, 22.0), (21.0, 10.0), (12.0, 10.0), (13.0, 2.0)]],
         Glyph::Undo => &[
             &[(9.0, 14.0), (4.0, 9.0), (9.0, 4.0)],
             &[

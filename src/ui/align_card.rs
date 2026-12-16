@@ -5,8 +5,8 @@ use eframe::egui::{self, RichText};
 
 use super::export_card::choose;
 use super::piece::{button, columns, labelled, number};
-use super::sidebar::{undo_button, Action};
-use super::theme;
+use super::sidebar::{tint_button, undo_button, Action};
+use super::{glyph, theme};
 use crate::align::Params;
 use crate::model::sheet::Sheet;
 
@@ -22,6 +22,11 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
             *action = Some(Action::CancelAlign);
         }
         return;
+    }
+    let row = columns(ui, 1);
+    let tip = "Rotate every piece upright, place the pieces where their scans overlap, then align all pieces.";
+    if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {
+        *action = Some(Action::AutoAll);
     }
     let row = columns(ui, 2);
     let tip = "Align the selected piece to its neighbours. Drag it near the right spot first if it landed wrong.";
@@ -47,6 +52,8 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         if let Some(v) = number(ui, two[1], params.max_tilt, 1, 0.1) {
             params.max_tilt = v.clamp(0.0, 10.0);
         }
+        let tip = "After adding scans, automatically arrange, rotate and align them.";
+        ui.add(egui::Checkbox::new(&mut params.auto_load, "Arrange, rotate and align automatically after loading scans")).on_hover_text(tip);
     });
 }
 

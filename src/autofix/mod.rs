@@ -1,0 +1,8 @@
+//! Auto-Fix (html 2870-3475): quarter turns and first placement of the pieces.
+
+pub mod arrange;
+mod fft;
+mod mask;
+mod orient;
+mod shift;
+mod solve;
