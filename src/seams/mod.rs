@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use block::Grey;
 use measure::Seam;
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
@@ -51,6 +52,9 @@ pub fn stage(
     cancel: &AtomicBool,
     say: &dyn Fn(String),
 ) -> Result<(), Stop> {
+    // grey planes: made once per run, not once per tap
+    let greys: HashMap<u32, Arc<Grey>> = list.iter().filter_map(|p| scans.get(&p.id).map(|s| (p.id, Arc::new(Grey::new(s))))).collect();
+    let scans = &greys;
     for i in 1..list.len() {
         if only.is_some_and(|o| o != i) {
             continue;

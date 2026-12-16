@@ -60,6 +60,9 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let mut notes = Vec::new();
     {
         let info = reader.info();
+        if info.width == 0 || info.height == 0 {
+            return Err("The picture has no pixels.".to_string());
+        }
         if info.bit_depth == png::BitDepth::Sixteen {
             notes.push(format!("{name} is 16-bit, reduced to 8-bit."));
         }
@@ -127,6 +130,9 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let mut head = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
     head.decode_headers().map_err(|e| e.to_string())?;
     let info = head.info().ok_or("The picture header is missing.")?;
+    if info.width == 0 || info.height == 0 {
+        return Err("The picture has no pixels.".to_string());
+    }
     let space = match info.components {
         1 => ColorSpace::Luma,
         3 => ColorSpace::RGB,

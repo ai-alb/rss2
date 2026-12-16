@@ -53,28 +53,59 @@ pub fn blocks(b: &Piece, anchors: &[Piece], t: i64) -> Vec<Block> {
     found
 }
 
-/// Grey of one pixel, edge clamped, html formula `0.299 R + 0.587 G + 0.114 B` (not the integer one).
-pub fn grey(s: &Scan, x: i64, y: i64) -> f32 {
-    let xi = x.clamp(0, i64::from(s.w) - 1) as usize;
-    let yi = y.clamp(0, i64::from(s.h) - 1) as usize;
-    let i = yi * s.w as usize + xi;
-    if s.channels == 1 {
-        f32::from(s.data[i])
-    } else {
-        let j = i * 3;
-        f32::from(s.data[j]) * 0.299 + f32::from(s.data[j + 1]) * 0.587 + f32::from(s.data[j + 2]) * 0.114
+/// Grey plane of a scan, made once per run: html formula `0.299 R + 0.587 G + 0.114 B` (not the integer
+/// one). Reads are edge clamped.
+pub struct Grey {
+    w: usize,
+    h: usize,
+    d: Vec<f32>,
+}
+
+impl Grey {
+    pub fn new(s: &Scan) -> Grey {
+        let (w, h) = (s.w as usize, s.h as usize);
+        let d: Vec<f32> = if s.channels == 1 {
+            s.data.iter().take(w * h).map(|&v| f32::from(v)).collect()
+        } else {
+            s.data.chunks_exact(3).take(w * h).map(|p| f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114).collect()
+        };
+        Grey { w, h, d }
+    }
+
+    /// Grey of one pixel, edge clamped. 0 for a plane with no pixels.
+    pub fn at(&self, x: i64, y: i64) -> f32 {
+        if self.w == 0 || self.h == 0 || self.d.len() < self.w * self.h {
+            return 0.0;
+        }
+        let xi = x.clamp(0, self.w as i64 - 1) as usize;
+        let yi = y.clamp(0, self.h as i64 - 1) as usize;
+        self.d[yi * self.w + xi]
     }
 }
 
 /// The T x T grey block of the later scan, row by row.
-pub fn template(s: &Scan, x: i64, y: i64, t: usize) -> Vec<f64> {
+pub fn template(s: &Grey, x: i64, y: i64, t: usize) -> Vec<f64> {
     let mut v = Vec::with_capacity(t * t);
     for j in 0..t as i64 {
         for i in 0..t as i64 {
-            v.push(f64::from(grey(s, x + i, y + j)));
+            v.push(f64::from(s.at(x + i, y + j)));
         }
     }
     v
+}
+
+/// Grey variance of the T x T block (same sums as `template`, nothing kept).
+pub fn variance(s: &Grey, x: i64, y: i64, t: usize) -> f64 {
+    let (mut sum, mut sq) = (0.0, 0.0);
+    for j in 0..t as i64 {
+        for i in 0..t as i64 {
+            let v = f64::from(s.at(x + i, y + j));
+            sum += v;
+            sq += v * v;
+        }
+    }
+    let n = (t * t) as f64;
+    sq / n - (sum / n) * (sum / n)
 }
 
 /// Catmull-Rom weights (a = -0.5) of the four taps round fraction `t`.
@@ -85,7 +116,7 @@ pub fn cubic(t: f64) -> [f64; 4] {
 
 /// The earlier scan seen in the frame of block `b`: S x S pixels, the block plus `r` on every side.
 /// Pixel centres: pixel i of the window is at (b.x - r + i + 0.5) in the later scan.
-pub fn window(a: &Scan, b: &Block, r: i64, s: usize) -> Vec<f64> {
+pub fn window(a: &Grey, b: &Block, r: i64, s: usize) -> Vec<f64> {
     let inv = &b.inv;
     let (qx, qy) = inv.apply((b.x - r) as f64 + 0.5, (b.y - r) as f64 + 0.5);
     let (px, py) = (qx - 0.5, qy - 0.5);
@@ -104,7 +135,7 @@ pub fn window(a: &Scan, b: &Block, r: i64, s: usize) -> Vec<f64> {
             for (jj, wyj) in wy.iter().enumerate() {
                 let mut row = 0.0;
                 for (k, wxk) in wx.iter().enumerate() {
-                    row += wxk * f64::from(grey(a, x0 + k as i64, y0 + jj as i64));
+                    row += wxk * f64::from(a.at(x0 + k as i64, y0 + jj as i64));
                 }
                 sum += row * wyj;
             }

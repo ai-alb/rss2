@@ -6,9 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use super::block::{self, Block};
+use super::block::{self, Block, Grey};
 use super::{Stop, PX};
-use crate::io::decode::Scan;
 use crate::model::piece::Piece;
 
 /// One check point: block centre in the later scan's pixels, offset found, weight.
@@ -42,39 +41,35 @@ pub fn median(a: &[f64]) -> f64 {
 pub fn measure(
     b: &Piece,
     anchors: &[Piece],
-    scans: &HashMap<u32, Arc<Scan>>,
+    scans: &HashMap<u32, Arc<Grey>>,
     t: i64,
     reach: i64,
     cancel: &AtomicBool,
 ) -> Result<Seam, Stop> {
     let blocks = block::blocks(b, anchors, t);
-        let (Some(sb), Some(sa)) = (scans.get(&b.id), anchors.iter().map(|a| scans.get(&a.id).cloned()).collect::<Option<Vec<_>>>()) else {
+    let (Some(sb), Some(sa)) = (scans.get(&b.id), anchors.iter().map(|a| scans.get(&a.id).cloned()).collect::<Option<Vec<_>>>()) else {
         return Ok(summary(Vec::new()));
     };
     let r = if reach > 0 && reach < PX.r { reach.max(6) } else { PX.r };
     let (tt, rr) = (t as usize, r as usize);
     let s = tt + 2 * rr;
-    // blocks with something to match: grey variance above 100, then thinned evenly
-    let mut textured: Vec<(Block, Vec<f64>)> = Vec::new();
+    // blocks with something to match: grey variance above 100, then thinned evenly. Only the variance is
+    // kept here; the templates are made for the picked blocks.
+    let mut textured: Vec<Block> = Vec::new();
     for blk in blocks {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop);
         }
-        let tpl = block::template(sb, blk.x, blk.y, tt);
-        let n = tpl.len() as f64;
-        let (sum, sq) = tpl.iter().fold((0.0, 0.0), |(a, q), v| (a + v, q + v * v));
-        if sq / n - (sum / n) * (sum / n) > 100.0 {
-            textured.push((blk, tpl));
+        if block::variance(sb, blk.x, blk.y, tt) > 100.0 {
+            textured.push(blk);
         }
     }
     let keep = (textured.len() as f64 / PX.max_blocks as f64).max(1.0);
     let mut picked: Vec<(Block, Vec<f64>)> = Vec::new();
     let mut n = 0.0;
-    let mut all = textured.into_iter().map(Some).collect::<Vec<_>>();
-    while (n as usize) < all.len() {
-        if let Some(item) = all[n as usize].take() {
-            picked.push(item);
-        }
+    while (n as usize) < textured.len() {
+        let blk = textured[n as usize];
+        picked.push((blk, block::template(sb, blk.x, blk.y, tt)));
         n += keep;
     }
     let next = AtomicUsize::new(0);
