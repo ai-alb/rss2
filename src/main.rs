@@ -6,6 +6,7 @@ mod export;
 mod io;
 mod load;
 mod model;
+mod seams;
 mod ui;
 mod view;
 

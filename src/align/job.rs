@@ -14,6 +14,7 @@ use super::one::{Fail, Found, Run};
 use super::{near_anchors, overlap, Params};
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
+use crate::seams;
 
 /// What to align. The pieces are visible ones.
 pub enum Task {
@@ -141,7 +142,17 @@ fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) 
     let anchors = near_anchors(&piece, others, run.params.range);
     let name = label(&piece);
     let result = run.align(&piece, &anchors, &name, false);
-    report(&mut piece, result, send)?;
+    if report(&mut piece, result, send)? && !anchors.is_empty() {
+        // html 1755: pixel-exact seam fit of the placed piece against its neighbours
+        let mut list = anchors;
+        list.push(piece);
+        let at = list.len() - 1;
+        let stopped = seams::stage(&mut list, Some(at), run.images, run.cancel, run.say);
+        if let Some(moved) = list.pop() {
+            send(placed(&moved));
+        }
+        stopped.map_err(|_| Cancelled)?;
+    }
     Ok(())
 }
 
@@ -172,24 +183,31 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, send: &dyn Fn(Event)) -> Result<()
             done.push(piece);
         }
     }
-    if done.len() < 3 {
-        return Ok(());
-    }
     // once more round the current place, now against every neighbour; kept unless clearly worse
-    for i in 1..done.len() {
-        let others: Vec<Piece> = done.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| p.clone()).collect();
-        let anchors = near_anchors(&done[i], &others, run.params.range);
-        if anchors.len() < 2 {
-            continue;
-        }
-        let name = format!("{} (refine)", label(&done[i]));
-        match run.align(&done[i], &anchors, &name, true) {
-            Ok(found) if found.score >= done[i].score.unwrap_or(0.0) - 0.02 => {
-                report(&mut done[i], Ok(found), send)?;
+    if done.len() >= 3 {
+        for i in 1..done.len() {
+            let others: Vec<Piece> = done.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| p.clone()).collect();
+            let anchors = near_anchors(&done[i], &others, run.params.range);
+            if anchors.len() < 2 {
+                continue;
             }
-            Err(Fail::Cancelled) => return Err(Cancelled),
-            _ => {}
+            let name = format!("{} (refine)", label(&done[i]));
+            match run.align(&done[i], &anchors, &name, true) {
+                Ok(found) if found.score >= done[i].score.unwrap_or(0.0) - 0.02 => {
+                    report(&mut done[i], Ok(found), send)?;
+                }
+                Err(Fail::Cancelled) => return Err(Cancelled),
+                _ => {}
+            }
         }
+    }
+    // html 4546: pixel-exact seams, each piece against the ones placed before it
+    if done.len() >= 2 {
+        let stopped = seams::stage(&mut done, None, run.images, run.cancel, run.say);
+        for p in &done[1..] {
+            send(placed(p));
+        }
+        stopped.map_err(|_| Cancelled)?;
     }
     Ok(())
 }
