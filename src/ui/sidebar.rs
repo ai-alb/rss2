@@ -1,8 +1,9 @@
-//! The left column: one collapsible card per step. Only the Scans card has content so far.
+//! The left column: one collapsible card per step. Export has no content yet.
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText, Sense, Shape, Stroke, StrokeKind};
 
 use super::gridmap::{Click, GridMap};
+use super::piece::{self, PieceAction};
 use super::{glyph, theme};
 use crate::model::sheet::Sheet;
 
@@ -38,10 +39,14 @@ pub enum Action {
     ResetLayout,
     RemoveAll,
     Undo,
+    Piece(PieceAction),
 }
 
 pub struct Sidebar {
     cards: [Card; 3],
+    /// The Selected piece card, shown only while a piece is selected.
+    piece: Card,
+    had_piece: bool,
     map: GridMap,
 }
 
@@ -54,6 +59,8 @@ impl Sidebar {
                 card("Align", glyph::Glyph::Target),
                 card("Export", glyph::Glyph::Download),
             ],
+            piece: card("Selected piece", glyph::Glyph::Move),
+            had_piece: false,
             map: GridMap::new(),
         }
     }
@@ -66,13 +73,24 @@ impl Sidebar {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 for (i, card) in self.cards.iter_mut().enumerate() {
-                    show_card(ui, card, |ui| {
+                    show_card(ui, card, "", |ui| {
                         if i == 0 {
                             scans_body(ui, &mut self.map, sheet, status, &mut action);
                         } else if i == 1 {
                             align_body(ui, sheet, &mut action);
                         }
                     });
+                    // under Scans; it opens again each time it reappears (html `updatePieceUI`)
+                    if i == 0 {
+                        let selected = sheet.selected().map(|p| (p.id, format!("R{}C{} \u{b7} {}", p.row + 1, p.col + 1, p.name)));
+                        if selected.is_some() && !self.had_piece {
+                            self.piece.open = true;
+                        }
+                        self.had_piece = selected.is_some();
+                        if let Some((id, meta)) = selected {
+                            show_card(ui, &mut self.piece, &meta, |ui| piece::body(ui, sheet, id, &mut action));
+                        }
+                    }
                 }
             });
         });
@@ -80,7 +98,7 @@ impl Sidebar {
     }
 }
 
-fn show_card(ui: &mut egui::Ui, card: &mut Card, body: impl FnOnce(&mut egui::Ui)) {
+fn show_card(ui: &mut egui::Ui, card: &mut Card, meta: &str, body: impl FnOnce(&mut egui::Ui)) {
     let frame = egui::Frame::new().stroke(Stroke::new(1.0, theme::LINE)).corner_radius(RADIUS);
     frame.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -92,7 +110,15 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card, body: impl FnOnce(&mut egui::Ui
         let icon = Rect::from_center_size(pos2(row.left() + 20.0, row.center().y), vec2(14.0, 14.0));
         glyph::draw(painter, icon, card.icon, theme::ACCENT_TEXT);
         let text_at = pos2(icon.right() + 9.0, row.center().y);
-        painter.text(text_at, Align2::LEFT_CENTER, card.title, theme::semibold(12.6), theme::TEXT);
+        let title = painter.text(text_at, Align2::LEFT_CENTER, card.title, theme::semibold(12.6), theme::TEXT);
+        let room = row.right() - 32.0 - (title.right() + 8.0);
+        if !meta.is_empty() && room > 0.0 {
+            let mut job = egui::text::LayoutJob::simple_singleline(meta.to_string(), theme::regular(10.64), theme::MUTED);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+            let galley = painter.layout_job(job);
+            let at = pos2(title.right() + 8.0, row.center().y - galley.size().y / 2.0);
+            painter.galley(at, galley, theme::MUTED);
+        }
 
         // chevron: points down when closed, up when open
         let c = pos2(row.right() - 19.0, row.center().y);
@@ -150,16 +176,21 @@ fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, action: &mut Option<Action>) {
     ui.painter().text(pos2(left, row.top() + LABEL / 2.0), Align2::LEFT_CENTER, "Rough overlap %", theme::regular(10.36), theme::MUTED);
     let field = Rect::from_min_size(pos2(left, top), vec2(half, CONTROL));
     ui.scope(|ui| {
-        let radius = egui::CornerRadius::same(8);
-        let widgets = &mut ui.style_mut().visuals.widgets;
-        for w in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
-            w.weak_bg_fill = theme::SURF2;
-            w.bg_fill = theme::SURF2;
-            w.bg_stroke = Stroke::new(1.0, theme::LINE2);
-            w.corner_radius = radius;
-        }
+        field_style(ui);
         ui.put(field, egui::DragValue::new(&mut sheet.overlap).range(0.0..=60.0).fixed_decimals(0).speed(0.2));
     });
+}
+
+/// Html `input`, `select`: filled, thin border, 8 px corners.
+pub fn field_style(ui: &mut egui::Ui) {
+    let radius = egui::CornerRadius::same(8);
+    let widgets = &mut ui.style_mut().visuals.widgets;
+    for w in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+        w.weak_bg_fill = theme::SURF2;
+        w.bg_fill = theme::SURF2;
+        w.bg_stroke = Stroke::new(1.0, theme::LINE2);
+        w.corner_radius = radius;
+    }
 }
 
 /// Reset layout and Remove all: two equal columns (html `.row` of buttons).

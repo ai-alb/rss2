@@ -57,6 +57,75 @@ impl Sheet {
         self.pieces.iter_mut().find(|p| p.id == id)
     }
 
+    /// The selected piece.
+    pub fn selected(&self) -> Option<&Piece> {
+        self.pieces.iter().find(|p| Some(p.id) == self.sel)
+    }
+
+    /// Moves the piece to the cell; a piece already there takes its old cell.
+    pub fn move_cell(&mut self, id: u32, row: usize, col: usize) {
+        let Some(at) = self.pieces.iter().position(|p| p.id == id) else {
+            return;
+        };
+        let old = (self.pieces[at].row, self.pieces[at].col);
+        if old == (row, col) {
+            return;
+        }
+        self.remember("move cell");
+        if let Some(other) = self.pieces.iter_mut().find(|p| p.row == row && p.col == col) {
+            (other.row, other.col) = old;
+        }
+        (self.pieces[at].row, self.pieces[at].col) = (row, col);
+    }
+
+    /// Turns the piece by `degrees`, clockwise.
+    pub fn turn(&mut self, id: u32, degrees: f64, label: &'static str) {
+        if !self.pieces.iter().any(|p| p.id == id) {
+            return;
+        }
+        self.remember(label);
+        if let Some(p) = self.piece_mut(id) {
+            p.rot += degrees;
+            p.warn = false;
+        }
+    }
+
+    /// Draws the piece over all others (`front`) or under them. Returns its cell.
+    pub fn restack(&mut self, id: u32, front: bool) -> Option<(usize, usize)> {
+        let at = self.pieces.iter().position(|p| p.id == id)?;
+        self.remember(if front { "bring to front" } else { "send to back" });
+        let p = self.pieces.remove(at);
+        let cell = (p.row, p.col);
+        if front {
+            self.pieces.push(p);
+        } else {
+            self.pieces.insert(0, p);
+        }
+        Some(cell)
+    }
+
+    pub fn set_visible(&mut self, id: u32, visible: bool) {
+        if !self.pieces.iter().any(|p| p.id == id) {
+            return;
+        }
+        self.remember("toggle visibility");
+        if let Some(p) = self.piece_mut(id) {
+            p.visible = visible;
+        }
+    }
+
+    /// Takes the piece off the sheet (undo brings it back). The first piece is selected next.
+    pub fn remove(&mut self, id: u32) {
+        if !self.pieces.iter().any(|p| p.id == id) {
+            return;
+        }
+        self.remember("remove piece");
+        self.pieces.retain(|p| p.id != id);
+        self.images.remove(&id);
+        self.sel = self.pieces.first().map(|p| p.id);
+        (self.rows, self.cols) = grid::trimmed(&self.pieces);
+    }
+
     /// The box round the visible pieces.
     pub fn bounds(&self) -> Option<Bounds> {
         let mut found: Option<Bounds> = None;

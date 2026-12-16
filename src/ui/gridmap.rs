@@ -3,9 +3,11 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, Sense, Shape, Stroke, StrokeKind};
+use eframe::egui::epaint::{Mesh, Vertex};
+use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 
 use super::{stage, theme};
+use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
 
 const GAP: f32 = 6.0;
@@ -67,7 +69,7 @@ impl GridMap {
                         self.textures.insert(p.id, handle);
                     }
                     let handle = self.textures.get(&p.id)?;
-                    Some((handle.id(), handle.resolution_vec2()))
+                    Some((handle.id(), handle.resolution_vec2(), p))
                 });
                 let look = Look {
                     has: piece.is_some(),
@@ -89,7 +91,7 @@ impl GridMap {
     }
 }
 
-fn paint_cell(ui: &egui::Ui, rect: Rect, label: String, thumb: Option<(egui::TextureId, egui::Vec2)>, look: &Look) {
+fn paint_cell(ui: &egui::Ui, rect: Rect, label: String, thumb: Option<(egui::TextureId, egui::Vec2, &Piece)>, look: &Look) {
     let painter = ui.painter();
     // an empty cell is drawn at 75 % opacity until the pointer is over it
     let opacity = if look.has || look.hovered { 1.0 } else { 0.75 };
@@ -98,13 +100,8 @@ fn paint_cell(ui: &egui::Ui, rect: Rect, label: String, thumb: Option<(egui::Tex
     let marked = look.selected || look.warn;
     let border = if marked { 2.0 } else { 1.0 };
 
-    if let Some((id, size)) = thumb {
-        let inner = rect.shrink(border);
-        let scale = (inner.width() / size.x).min(inner.height() / size.y);
-        let shown = Rect::from_center_size(inner.center(), size * scale);
-        let alpha: f32 = if look.hidden { 0.25 } else { 0.92 };
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.image(id, shown, uv, Color32::from_white_alpha((alpha * 255.0).round() as u8));
+    if let Some((id, size, piece)) = thumb {
+        paint_thumb(painter, rect.shrink(border), id, size, piece, look.hidden);
     }
 
     if marked {
@@ -132,4 +129,35 @@ fn paint_cell(ui: &egui::Ui, rect: Rect, label: String, thumb: Option<(egui::Tex
     let pill = Rect::from_min_size(rect.min + vec2(3.0 + border, 3.0 + border), vec2(galley.rect.width() + 14.0, LABEL_HEIGHT));
     painter.rect(pill, LABEL_HEIGHT / 2.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
     painter.galley(pill.min + vec2(7.0, (LABEL_HEIGHT - galley.rect.height()) / 2.0), galley, text);
+}
+
+/// The cropped piece, turned as it lies on the sheet, on white, fitted into `inner` (html `afThumb`).
+fn paint_thumb(painter: &egui::Painter, inner: Rect, id: egui::TextureId, size: Vec2, piece: &Piece, hidden: bool) {
+    let (w, h) = (piece.w as f32, piece.h as f32);
+    let (cw, ch) = piece.cropped();
+    // the cropped part and the box round it once turned, both in thumbnail pixels
+    let part = vec2(size.x * cw as f32 / w, size.y * ch as f32 / h);
+    let (s, c) = (piece.rot.to_radians() as f32).sin_cos();
+    let boxed = vec2(part.x * c.abs() + part.y * s.abs(), part.x * s.abs() + part.y * c.abs());
+    if boxed.x <= 0.0 || boxed.y <= 0.0 {
+        return;
+    }
+    let scale = (inner.width() / boxed.x).min(inner.height() / boxed.y);
+    let alpha: f32 = if hidden { 0.25 } else { 0.92 };
+    let tint = Color32::from_white_alpha((alpha * 255.0).round() as u8);
+    painter.rect_filled(Rect::from_center_size(inner.center(), boxed * scale), 0.0, tint);
+
+    let (l, t) = (piece.crop.l as f32 / w, piece.crop.t as f32 / h);
+    let (r, b) = (1.0 - piece.crop.r as f32 / w, 1.0 - piece.crop.b as f32 / h);
+    let half = part * scale / 2.0;
+    let corners = [(-1.0, -1.0, l, t), (1.0, -1.0, r, t), (1.0, 1.0, r, b), (-1.0, 1.0, l, b)];
+    let mut mesh = Mesh::with_texture(id);
+    for (sx, sy, u, v) in corners {
+        let (x, y) = (sx * half.x, sy * half.y);
+        let pos = inner.center() + vec2(c * x - s * y, s * x + c * y);
+        mesh.vertices.push(Vertex { pos, uv: pos2(u, v), color: tint });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
 }

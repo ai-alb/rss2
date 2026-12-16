@@ -8,6 +8,7 @@ use crate::io::decode::Scan;
 use crate::load::{Event, Loader, Target};
 use crate::model::grid::MAX_SCANS;
 use crate::model::sheet::Sheet;
+use crate::ui::piece::PieceAction;
 use crate::ui::sidebar::{Action, Status, Tone};
 use crate::ui::{confirm, header, sidebar, stage};
 use crate::view::canvas::Canvas;
@@ -123,8 +124,30 @@ impl App {
         }
     }
 
+    fn act_piece(&mut self, action: PieceAction) {
+        let Some(id) = self.sheet.sel else {
+            return;
+        };
+        match action {
+            PieceAction::Cell(row, col) => self.sheet.move_cell(id, row, col),
+            PieceAction::Turn(degrees) => {
+                let label = if degrees < 0.0 { "rotate -90\u{b0}" } else { "rotate +90\u{b0}" };
+                self.sheet.turn(id, degrees, label);
+            }
+            PieceAction::Stack(front) => {
+                if let Some((row, col)) = self.sheet.restack(id, front) {
+                    let now = if front { "on top" } else { "at the back" };
+                    self.say(format!("R{}C{} is now {now}.", row + 1, col + 1), Tone::Plain);
+                }
+            }
+            PieceAction::Visible(visible) => self.sheet.set_visible(id, visible),
+            PieceAction::Remove => self.sheet.remove(id),
+        }
+    }
+
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
+            Action::Piece(action) => self.act_piece(action),
             Action::Undo => self.undo(),
             Action::AddMany => self.start(ctx, None, None),
             Action::AddOne(row, col) => self.start(ctx, Some((row, col)), None),
