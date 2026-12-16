@@ -1,1 +1,34 @@
-fn main() {}
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
+mod app;
+mod ui;
+
+use eframe::egui;
+
+fn main() -> eframe::Result {
+    let vb = egui::ViewportBuilder::default()
+        .with_title("Scan Stitcher")
+        .with_inner_size([1280.0, 800.0])
+        .with_min_inner_size([800.0, 500.0])
+        .with_drag_and_drop(true)
+        .with_icon(window_icon());
+    let mut wgpu_cfg = eframe::egui_wgpu::WgpuConfiguration::default();
+    // DX12 only: the other wgpu backends are not compiled in (Cargo.toml)
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(c) = &mut wgpu_cfg.wgpu_setup {
+        c.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+    }
+    let opts = eframe::NativeOptions { viewport: vb, wgpu_options: wgpu_cfg, ..Default::default() };
+    eframe::run_native(
+        "Scan Stitcher",
+        opts,
+        Box::new(|cc| {
+            ui::theme::apply(&cc.egui_ctx);
+            Ok(Box::new(app::App::new()))
+        }),
+    )
+}
+
+/// Window and taskbar icon as raw RGBA (the exe file icon comes from `build.rs`).
+fn window_icon() -> egui::IconData {
+    egui::IconData { rgba: include_bytes!("../assets/icon64.rgba").to_vec(), width: 64, height: 64 }
+}
