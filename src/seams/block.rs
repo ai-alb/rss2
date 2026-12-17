@@ -110,6 +110,12 @@ impl Grey {
         Grey { w, h, d }
     }
 
+    /// Whether the `tw` x `th` block at (x, y) lies inside the plane, so that its rows can be read as
+    /// they are (no edge clamping).
+    fn holds(&self, x: i64, y: i64, tw: i64, th: i64) -> bool {
+        x >= 0 && y >= 0 && x + tw <= self.w as i64 && y + th <= self.h as i64 && self.d.len() >= self.w * self.h
+    }
+
     /// Grey of one pixel of 1 or 3 bytes, as `raw` makes it.
     pub fn of(p: &[u8]) -> f32 {
         if p.len() == 1 {
@@ -155,6 +161,13 @@ impl Grey {
 /// The T x T grey block of the later scan, row by row.
 pub fn template(s: &Grey, x: i64, y: i64, t: usize) -> Vec<f64> {
     let mut v = Vec::with_capacity(t * t);
+    if s.holds(x, y, t as i64, t as i64) {
+        for j in 0..t {
+            let at = (y as usize + j) * s.w + x as usize;
+            v.extend(s.d[at..at + t].iter().map(|&p| f64::from(p)));
+        }
+        return v;
+    }
     for j in 0..t as i64 {
         for i in 0..t as i64 {
             v.push(f64::from(s.at(x + i, y + j)));
@@ -163,14 +176,25 @@ pub fn template(s: &Grey, x: i64, y: i64, t: usize) -> Vec<f64> {
     v
 }
 
-/// Grey variance of the T x T block (same sums as `template`, nothing kept).
+/// Grey variance of the T x T block (same sums in the same order as `template` gives, nothing kept).
 pub fn variance(s: &Grey, x: i64, y: i64, t: usize) -> f64 {
     let (mut sum, mut sq) = (0.0, 0.0);
-    for j in 0..t as i64 {
-        for i in 0..t as i64 {
-            let v = f64::from(s.at(x + i, y + j));
-            sum += v;
-            sq += v * v;
+    if s.holds(x, y, t as i64, t as i64) {
+        for j in 0..t {
+            let at = (y as usize + j) * s.w + x as usize;
+            for &p in &s.d[at..at + t] {
+                let v = f64::from(p);
+                sum += v;
+                sq += v * v;
+            }
+        }
+    } else {
+        for j in 0..t as i64 {
+            for i in 0..t as i64 {
+                let v = f64::from(s.at(x + i, y + j));
+                sum += v;
+                sq += v * v;
+            }
         }
     }
     let n = (t * t) as f64;
@@ -244,24 +268,37 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     lane.iter().sum::<f64>() + rest
 }
 
-/// The sums (a, b, a a, b b, a b) of two runs of equal length, added to `out`.
-fn add_sums(a: &[f64], b: &[f64], out: &mut [[f64; LANES]; 5]) {
+/// The sums (a, a a) of a run, added to `out`. Lane by lane the same additions, in the same order, as
+/// `add_cross` makes for its own two sums.
+fn add_own(a: &[f64], out: &mut [[f64; LANES]; 2]) {
+    let ac = a.chunks_exact(LANES);
+    for &u in ac.remainder() {
+        out[0][0] += u;
+        out[1][0] += u * u;
+    }
+    for x in ac {
+        for i in 0..LANES {
+            let u = x[i];
+            out[0][i] += u;
+            out[1][i] += u * u;
+        }
+    }
+}
+
+/// The sums (b, b b, a b) of two runs of equal length, added to `out`.
+fn add_cross(a: &[f64], b: &[f64], out: &mut [[f64; LANES]; 3]) {
     let (ac, bc) = (a.chunks_exact(LANES), b.chunks_exact(LANES));
     for (&u, &v) in ac.remainder().iter().zip(bc.remainder()) {
-        out[0][0] += u;
-        out[1][0] += v;
-        out[2][0] += u * u;
-        out[3][0] += v * v;
-        out[4][0] += u * v;
+        out[0][0] += v;
+        out[1][0] += v * v;
+        out[2][0] += u * v;
     }
     for (x, y) in ac.zip(bc) {
         for i in 0..LANES {
             let (u, v) = (x[i], y[i]);
-            out[0][i] += u;
-            out[1][i] += v;
-            out[2][i] += u * u;
-            out[3][i] += v * v;
-            out[4][i] += u * v;
+            out[0][i] += v;
+            out[1][i] += v * v;
+            out[2][i] += u * v;
         }
     }
 }
@@ -300,53 +337,101 @@ pub struct Match {
     pub score: f64,
 }
 
+/// Tables of `match_block`, kept for the next call on the same thread: a run matches hundreds of blocks
+/// in a row, and these tables are tens of kilobytes each.
+#[derive(Default)]
+struct Scratch {
+    i1: Vec<f64>,
+    i2: Vec<f64>,
+    low: [Vec<f32>; 4],
+    rough: Vec<(f64, f64)>,
+}
+
+thread_local! {
+    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::default());
+}
+
 /// Finds block `t` (T x T) inside `img` (the block plus `r` px on every side). None if not trustworthy
 /// (html `pxMatch`: keep exact).
 pub fn match_block(t: &[f64], img: &[f64], tt: usize, r: usize) -> Option<Match> {
+    SCRATCH.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut scratch) => match_in(t, img, tt, r, &mut scratch),
+        Err(_) => match_in(t, img, tt, r, &mut Scratch::default()),
+    })
+}
+
+fn match_in(t: &[f64], img: &[f64], tt: usize, r: usize, scratch: &mut Scratch) -> Option<Match> {
     let s = tt + 2 * r;
     let w = 2 * r + 1;
-    let (mut i1, mut i2) = (vec![0.0f64; s * s], vec![0.0f64; s * s]);
-    // running sums over every second pixel, so the quick pass only has to multiply block by image
+    let Scratch { i1, i2, low, rough } = scratch;
+    // Running sums over every second pixel, so the quick pass only has to multiply block by image. The
+    // tables have two extra zero rows and columns in front: a sum that reaches over the edge reads a
+    // zero there (the same `+ 0.0` the edge tests used to leave out), so no test is needed.
+    let sp = s + 2;
+    i1.clear();
+    i1.resize(sp * sp, 0.0);
+    i2.clear();
+    i2.resize(sp * sp, 0.0);
     for y in 0..s {
         for x in 0..s {
-            let k = y * s + x;
-            let v = img[k];
-            let (l, u) = (x > 1, y > 1);
-            i1[k] = v + if l { i1[k - 2] } else { 0.0 } + if u { i1[k - 2 * s] } else { 0.0 } - if l && u { i1[k - 2 * s - 2] } else { 0.0 };
-            i2[k] = v * v + if l { i2[k - 2] } else { 0.0 } + if u { i2[k - 2 * s] } else { 0.0 } - if l && u { i2[k - 2 * s - 2] } else { 0.0 };
+            let k = (y + 2) * sp + x + 2;
+            let v = img[y * s + x];
+            i1[k] = v + i1[k - 2] + i1[k - 2 * sp] - i1[k - 2 * sp - 2];
+            i2[k] = v * v + i2[k - 2] + i2[k - 2 * sp] - i2[k - 2 * sp - 2];
         }
     }
+    let (i1, i2) = (&i1[..], &i2[..]);
+    // sum over the (tt - 2) wide square of the every-second lattice that starts at (x, y)
     let boxsum = |i: &[f64], x: usize, y: usize| {
-        let (x1, y1) = (x + tt - 2, y + tt - 2);
-        i[y1 * s + x1] - if y > 1 { i[(y - 2) * s + x1] } else { 0.0 } - if x > 1 { i[y1 * s + x - 2] } else { 0.0 }
-            + if x > 1 && y > 1 { i[(y - 2) * s + x - 2] } else { 0.0 }
+        let (x1, y1) = (x + tt, y + tt);
+        i[y1 * sp + x1] - i[y * sp + x1] - i[y1 * sp + x] + i[y * sp + x]
     };
-    // the quick pass reads every second pixel: pack those next to each other, the block once and the
-    // image once for each of the four (odd / even) starting places
+    // the quick pass reads every second pixel: the block packed, the image once for each of the four
+    // (odd / even) starting places
     let half = tt / 2;
     let small = every_second(t, tt, 0, 0);
-    let planes: [Vec<f64>; 4] = std::array::from_fn(|i| every_second(img, s, i & 1, i >> 1));
     let across = s / 2;
+    for (p, plane) in low.iter_mut().enumerate() {
+        // minus 128 keeps the numbers, and so the rounding errors, small
+        let (px, py) = (p & 1, p >> 1);
+        plane.clear();
+        for jy in 0..across {
+            let row = (py + 2 * jy) * s + px;
+            for jx in 0..across {
+                plane.push((img[row + 2 * jx] - 128.0) as f32);
+            }
+        }
+    }
+    let low = &low[..];
     let n2 = small.len() as f64;
     let ta: f64 = small.iter().sum();
     let taa = dot(&small, &small);
     let quick = |ox: usize, oy: usize| {
-        let plane = &planes[(oy & 1) * 2 + (ox & 1)];
+        let mut line = vec![0.0f64; half];
         let mut sab = 0.0;
         for (j, row) in small.chunks_exact(half).enumerate() {
-            let k = (oy / 2 + j) * across + ox / 2;
-            sab += dot(row, &plane[k..k + half]);
+            let at = (oy + 2 * j) * s + ox;
+            for (c, v) in line.iter_mut().enumerate() {
+                *v = img[at + 2 * c];
+            }
+            sab += dot(row, &line);
         }
-        corr(n2, ta, boxsum(&i1[..], ox, oy), taa, boxsum(&i2[..], ox, oy), sab)
+        corr(n2, ta, boxsum(i1, ox, oy), taa, boxsum(i2, ox, oy), sab)
     };
+    // the sums of the block itself do not depend on the offset: once, in the lane order `add_cross` uses
+    let mut own = [[0.0f64; LANES]; 2];
+    for row in t.chunks_exact(tt) {
+        add_own(row, &mut own);
+    }
+    let [fa, faa] = own.map(|lanes| lanes.iter().sum::<f64>());
     let score = |ox: usize, oy: usize| {
-        let mut sums = [[0.0f64; LANES]; 5];
+        let mut sums = [[0.0f64; LANES]; 3];
         for (j, row) in t.chunks_exact(tt).enumerate() {
             let k = (j + oy) * s + ox;
-            add_sums(row, &img[k..k + tt], &mut sums);
+            add_cross(row, &img[k..k + tt], &mut sums);
         }
-        let [sa, sb, saa, sbb, sab] = sums.map(|lanes| lanes.iter().sum::<f64>());
-        corr((tt * tt) as f64, sa, sb, saa, sbb, sab)
+        let [sb, sbb, sab] = sums.map(|lanes| lanes.iter().sum::<f64>());
+        corr((tt * tt) as f64, fa, sb, faa, sbb, sab)
     };
     // The quick pass only has to say WHICH offset `quick` scores highest. All offsets are first scored in
     // f32 (twice as many numbers per instruction), each with a bound on how far off that can be; only the
@@ -355,13 +440,12 @@ pub fn match_block(t: &[f64], img: &[f64], tt: usize, r: usize) -> Option<Match>
     let mean = ta / n2;
     let centred: Vec<f32> = small.iter().map(|&v| (v - mean) as f32).collect();
     let spread: f64 = small.iter().map(|&v| (v - mean) * (v - mean)).sum();
-    let low: [Vec<f32>; 4] = std::array::from_fn(|i| planes[i].iter().map(|&v| (v - 128.0) as f32).collect());
     // relative error of the f32 sum: at most (additions on one path + conversions) x 2^-24, here doubled
     let slack = (small.len() / WIDE + 3 * WIDE) as f64 * f64::from(f32::EPSILON);
     let va = taa - ta * ta / n2;
     // (score, bound on its error) from the f32 sum at one offset; the flat test is the one of `corr`
     let estimate = |ox: usize, oy: usize, sum: f32| -> (f64, f64) {
-        let (sb, sbb) = (boxsum(&i1[..], ox, oy), boxsum(&i2[..], ox, oy));
+        let (sb, sbb) = (boxsum(i1, ox, oy), boxsum(i2, ox, oy));
         let vb = sbb - sb * sb / n2;
         if va < 1.0 || vb < n2 * 25.0 {
             return (-1.0, 0.0);
@@ -370,7 +454,8 @@ pub fn match_block(t: &[f64], img: &[f64], tt: usize, r: usize) -> Option<Match>
         let squares = (sbb - 256.0 * sb + 16384.0 * n2).max(0.0);
         (f64::from(sum) / den, slack * (spread * squares).sqrt() / den + 1e-9)
     };
-    let mut rough = vec![(-1.0f64, 0.0f64); w * w];
+    rough.clear();
+    rough.resize(w * w, (-1.0, 0.0));
     for (oy, line) in rough.chunks_exact_mut(w).enumerate() {
         let (row, odd_row) = (oy / 2 * across, (oy & 1) * 2);
         let mut ox = 0;
@@ -401,11 +486,21 @@ pub fn match_block(t: &[f64], img: &[f64], tt: usize, r: usize) -> Option<Match>
             (best, bx, by) = (v, ox, oy);
         }
     }
+    // full scores, each offset once: the four neighbours of the best one are usually among the nine
+    let mut seen: Vec<((usize, usize), f64)> = Vec::with_capacity(13);
+    let mut scored = |ox: usize, oy: usize| -> f64 {
+        if let Some(&(_, v)) = seen.iter().find(|(at, _)| *at == (ox, oy)) {
+            return v;
+        }
+        let v = score(ox, oy);
+        seen.push(((ox, oy), v));
+        v
+    };
     let (cx, cy) = (bx, by);
     best = -2.0;
     for oy in cy.saturating_sub(1)..=(w - 1).min(cy + 1) {
         for ox in cx.saturating_sub(1)..=(w - 1).min(cx + 1) {
-            let v = score(ox, oy);
+            let v = scored(ox, oy);
             if v > best {
                 (best, bx, by) = (v, ox, oy);
             }
@@ -414,7 +509,7 @@ pub fn match_block(t: &[f64], img: &[f64], tt: usize, r: usize) -> Option<Match>
     if !(best >= PX.min_score && bx > 0 && by > 0 && bx < w - 1 && by < w - 1) {
         return None;
     }
-    let (l, rt, u, d) = (score(bx - 1, by), score(bx + 1, by), score(bx, by - 1), score(bx, by + 1));
+    let (l, rt, u, d) = (scored(bx - 1, by), scored(bx + 1, by), scored(bx, by - 1), scored(bx, by + 1));
     // a straight line alone only fixes one direction: require a real peak both ways
     if !(2.0 * best - l - rt > 0.02 && 2.0 * best - u - d > 0.02) {
         return None;

@@ -100,7 +100,9 @@ fn measure_inner(
     let s = tt + 2 * rr;
     // blocks with something to match: grey variance above 100, then thinned evenly. Only the variance is
     // kept here; the templates are made for the picked blocks.
+    let began = Instant::now();
     let busy = on_threads(blocks.len(), cancel, |i| block::variance(sb, blocks[i].x, blocks[i].y, tt) > 100.0)?;
+    crate::diag::add(crate::diag::Slot::Variance, began.elapsed());
     let textured: Vec<Block> = blocks.into_iter().zip(busy).filter_map(|(blk, busy)| busy.then_some(blk)).collect();
     let keep = (textured.len() as f64 / PX.max_blocks as f64).max(1.0);
     let mut picked: Vec<Block> = Vec::new();
@@ -132,6 +134,7 @@ fn measure_inner(
             Err(Failure::Card(why)) => *card.failed.borrow_mut() = Some(why),
         }
     }
+    let began = Instant::now();
     let found = on_threads(picked.len(), cancel, |i| {
         let found = match keep_windows {
             Some(kept) => {
@@ -147,6 +150,7 @@ fn measure_inner(
         };
         found.map(|m| hit(i, m))
     })?;
+    crate::diag::add(crate::diag::Slot::Match, began.elapsed());
     summary(found.into_iter().flatten().collect(), cancel)
 }
 
@@ -246,17 +250,35 @@ fn on_threads<T: Send>(count: usize, cancel: &AtomicBool, work: impl Fn(usize) -
 
 /// Drops blocks that disagree with their neighbours (repeated letters, creases), then the statistics.
 fn summary(out: Vec<Hit>, cancel: &AtomicBool) -> Result<Seam, Stop> {
+    let began = Instant::now();
+    let seam = filtered(out, cancel);
+    crate::diag::add(crate::diag::Slot::Summary, began.elapsed());
+    seam
+}
+
+fn filtered(out: Vec<Hit>, cancel: &AtomicBool) -> Result<Seam, Stop> {
     const K: usize = 16;
-    // each block sorts all the others: on all cores
+    // each block looks for its nearest others: on all cores
     let agrees = on_threads(out.len(), cancel, |i| {
         let m = &out[i];
-        // the 16 nearest other blocks, ties to the earlier one
-        let mut near: Vec<(f64, usize)> =
-            out.iter().enumerate().filter(|&(j, _)| j != i).map(|(j, o)| ((o.x - m.x).hypot(o.y - m.y), j)).collect();
-        near.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)));
+        // Squared distances: block centres are whole numbers of pixels, so these are exact and order
+        // the blocks as the distances do, ties included. The 16 nearest other blocks, ties to the earlier
+        // one; only which 16 matter, not their order, so no full sort.
+        let mut near: Vec<(f64, usize)> = out
+            .iter()
+            .enumerate()
+            .filter(|&(j, _)| j != i)
+            .map(|(j, o)| {
+                let (u, v) = (o.x - m.x, o.y - m.y);
+                (u * u + v * v, j)
+            })
+            .collect();
         let c = near.len().min(K);
         if c < 3 {
             return true;
+        }
+        if near.len() > K {
+            near.select_nth_unstable_by(K - 1, |p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)));
         }
         let ox: Vec<f64> = near[..c].iter().map(|&(_, j)| out[j].dx).collect();
         let oy: Vec<f64> = near[..c].iter().map(|&(_, j)| out[j].dy).collect();

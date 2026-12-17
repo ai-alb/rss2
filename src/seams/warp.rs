@@ -143,12 +143,13 @@ fn pixels<const CH: usize>(s: &Scan, f: &Field, y: usize, x0: usize, x1: usize, 
         let (px, py) = (x as f64 - dx, y as f64 - dy);
         let (fx0, fy0) = (px.floor(), py.floor());
         let (wx, wy) = (cubic(px - fx0), cubic(py - fy0));
-        let (x0, yy) = (fx0 as i64, fy0 as i64);
+        let (ix, iy) = (fx0 as i64, fy0 as i64);
+        // the four source columns and rows, edge clamped once (not once per tap)
+        let cols: [usize; 4] = std::array::from_fn(|m| (ix + m as i64 - 1).clamp(0, w as i64 - 1) as usize);
+        let rows: [usize; 4] = std::array::from_fn(|n| (iy + n as i64 - 1).clamp(0, h as i64 - 1) as usize);
         let mut acc = [0.0f64; 3];
-        for (n, wyn) in wy.iter().enumerate() {
-            let sy = (yy + n as i64 - 1).clamp(0, h as i64 - 1) as usize;
-            for (m, wxm) in wx.iter().enumerate() {
-                let sx = (x0 + m as i64 - 1).clamp(0, w as i64 - 1) as usize;
+        for (wyn, sy) in wy.iter().zip(rows) {
+            for (wxm, sx) in wx.iter().zip(cols) {
                 let v = wxm * wyn;
                 let q = (sy * w + sx) * ch;
                 for c in 0..ch {

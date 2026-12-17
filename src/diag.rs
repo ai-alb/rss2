@@ -16,9 +16,19 @@ pub enum Slot {
     Reshape,
     /// Redrawing the scan in a reshape round and making its grey plane.
     Redraw,
+    /// Which blocks have something to match (grey variance of every candidate block).
+    Variance,
+    /// Blocks, windows and matching on the processor.
+    Match,
+    /// The outlier filter after matching.
+    Summary,
+    /// Fitting the correction field of a reshape round.
+    Fit,
+    /// Making the reshaped scan's preview.
+    Settle,
 }
 
-static NANOS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static NANOS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
 static CALLS: AtomicU64 = AtomicU64::new(0);
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -57,6 +67,14 @@ pub fn take() -> Vec<String> {
             secs(Slot::Card),
             secs(Slot::Reshape),
             secs(Slot::Redraw)
+        ));
+        lines.push(format!(
+            "Seam parts: block variance {:.2} s, blocks + windows + matching on the processor {:.2} s, outlier filter {:.2} s, field fit {:.2} s, new preview {:.2} s",
+            secs(Slot::Variance),
+            secs(Slot::Match),
+            secs(Slot::Summary),
+            secs(Slot::Fit),
+            secs(Slot::Settle)
         ));
     }
     if let Ok(mut notes) = NOTES.lock() {

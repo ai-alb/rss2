@@ -134,7 +134,10 @@ pub fn stage(
                 stopped = reshape::rounds(&job, &mut greys, &mut now, &mut reach, say, &name, &mut best);
                 crate::diag::add(crate::diag::Slot::Reshape, started.elapsed());
                 if let Some(data) = best {
-                    emit(b.id, Arc::new(reshape::settle(base, data)));
+                    let made = std::time::Instant::now();
+                    let scan = reshape::settle(base, data);
+                    crate::diag::add(crate::diag::Slot::Settle, made.elapsed());
+                    emit(b.id, Arc::new(scan));
                 }
             }
         }

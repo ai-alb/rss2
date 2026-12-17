@@ -73,7 +73,9 @@ fn trials(
             break;
         }
         say(format!("{name} \u{b7} fitting seam"));
+        let began = std::time::Instant::now();
         let f0 = field::fit(job.base.w, job.base.h, &now.m);
+        crate::diag::add(crate::diag::Slot::Fit, began.elapsed());
         // each round keeps a steady share of what is left: ask for about 60 % of the way to zero,
         // between 2x and 3x
         let mut g1 = PX.over_relax;
