@@ -42,15 +42,15 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         *action = Some(Action::Undo);
     }
     let tip = "Let the aligner also correct small tilts (up to Max tilt) while matching.";
-    ui.add(egui::Checkbox::new(&mut params.rotate, "Also correct rotation")).on_hover_text(tip);
+    super::check::checkbox(ui, &mut params.rotate, "Also correct rotation").on_hover_text(tip);
     let tip = "After aligning, bend a scan very slightly where moving and turning cannot make the seam match (stretched or uneven paper). Undo restores the original.";
-    ui.add(egui::Checkbox::new(&mut params.reshape, "Pixel-exact seams (reshape if needed)")).on_hover_text(tip);
+    super::check::checkbox(ui, &mut params.reshape, "Pixel-exact seams (reshape if needed)").on_hover_text(tip);
     let tip = "Auto-Fix & Align only: start each piece's search from the position the matching step already found instead of searching the whole range first. If the result is not clearly confirmed (low score, or near the edge of the narrow window) that piece is searched the full way, so the result should be the same, just quicker. Untick to compare.";
-    ui.add(egui::Checkbox::new(&mut params.fast_start, "Fast start from the matching step")).on_hover_text(tip);
+    super::check::checkbox(ui, &mut params.fast_start, "Fast start from the matching step").on_hover_text(tip);
     let tip = "Auto-Fix & Align only, 3 or more pieces: skip the per-piece sub-pixel polish and the refine round; one joint sub-pixel solve over all pieces and all overlaps does that work instead. If the joint solve does not clearly improve the fit, the per-piece polish and refine run as before. Untick to compare.";
-    ui.add(egui::Checkbox::new(&mut params.global, "Global sub-pixel solve (all pieces at once)")).on_hover_text(tip);
+    super::check::checkbox(ui, &mut params.global, "Global sub-pixel solve (all pieces at once)").on_hover_text(tip);
     let tip = "Run the position and tilt search and the seam fitting on the graphics card. If it is not available or gives a different answer in a quick self-test, the processor cores are used automatically.";
-    ui.add(egui::Checkbox::new(&mut params.gpu, "Use the graphics card")).on_hover_text(tip);
+    super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
     status(ui, sheet);
     if !searched.is_empty() {
         ui.label(RichText::new(searched).size(11.2).color(theme::MUTED));
@@ -71,7 +71,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
             params.soft = v.clamp(0.0, 6.0);
         }
         let tip = "After adding scans, automatically arrange, rotate and align them.";
-        ui.add(egui::Checkbox::new(&mut params.auto_load, "Arrange, rotate and align automatically after loading scans")).on_hover_text(tip);
+        super::check::checkbox(ui, &mut params.auto_load, "Arrange, rotate and align automatically after loading scans").on_hover_text(tip);
     });
 }
 

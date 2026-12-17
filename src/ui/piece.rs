@@ -130,7 +130,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         let swap = Rect::from_min_size(pos2(check_rect.right() + GAP, line.top()), vec2(each, CONTROL));
         let gone = Rect::from_min_size(pos2(swap.right() + GAP, line.top()), vec2(each, CONTROL));
         let mut shown = visible;
-        let check = ui.put(check_rect, egui::Checkbox::new(&mut shown, "Visible"));
+        let check = ui.put(check_rect, |ui: &mut egui::Ui| super::check::checkbox(ui, &mut shown, "Visible"));
         if check.on_hover_text("Untick to hide this piece from the canvas and the export.").changed() {
             *action = Some(Action::Piece(PieceAction::Visible(shown)));
         }

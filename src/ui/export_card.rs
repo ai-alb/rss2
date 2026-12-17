@@ -23,18 +23,17 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
     text_field(ui, name[0], &mut s.name);
 
     let tip = "Even out the paper tone between pieces so the white matches across seams.";
-    ui.add(egui::Checkbox::new(&mut s.level, "Level paper tone (match white across pieces)")).on_hover_text(tip);
+    super::check::checkbox(ui, &mut s.level, "Level paper tone (match white across pieces)").on_hover_text(tip);
     if s.level {
         // html `#lvlAmt`: 0 to 100 in steps of 5
         ui.label(RichText::new(format!("Level strength: {:.0} %", s.level_pct)).size(10.36).color(theme::MUTED));
-        ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(40.0);
         let tip = "How far the paper is pulled towards white. 100 % = fully levelled, 0 % = untouched.";
-        ui.add(egui::Slider::new(&mut s.level_pct, 0.0..=100.0).step_by(5.0).show_value(false)).on_hover_text(tip);
+        super::check::slider(ui, &mut s.level_pct, 0.0, 100.0, 5.0).on_hover_text(tip);
     }
     // html `syncExportUI`: only for PNG in colour
     if s.clean_applies() {
         let tip = "Turn paper white and reduce the image to a limited palette. Much smaller PNG (PNG only).";
-        ui.add(egui::Checkbox::new(&mut s.clean, "Clean scan noise (keeps colour, much smaller PNG)")).on_hover_text(tip);
+        super::check::checkbox(ui, &mut s.clean, "Clean scan noise (keeps colour, much smaller PNG)").on_hover_text(tip);
     }
 
     egui::CollapsingHeader::new("Advanced").default_open(false).show(ui, |ui| {
