@@ -308,6 +308,11 @@ impl App {
                 }
                 self.sheet.turned = turned;
             }
+            align_job::Event::Reshaped { id, scan } => {
+                if let Some(slot) = self.sheet.images.get_mut(&id) {
+                    *slot = scan;
+                }
+            }
             align_job::Event::Failed(why) => self.failures.push(why),
             align_job::Event::Done { cancelled, fit } => {
                 self.canvas.fit_wanted |= fit;

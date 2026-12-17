@@ -43,6 +43,8 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     }
     let tip = "Let the aligner also correct small tilts (up to Max tilt) while matching.";
     ui.add(egui::Checkbox::new(&mut params.rotate, "Also correct rotation")).on_hover_text(tip);
+    let tip = "After aligning, bend a scan very slightly where moving and turning cannot make the seam match (stretched or uneven paper). Undo restores the original.";
+    ui.add(egui::Checkbox::new(&mut params.reshape, "Pixel-exact seams (reshape if needed)")).on_hover_text(tip);
     status(ui, sheet);
 
     egui::CollapsingHeader::new("Advanced").id_salt("align advanced").default_open(false).show(ui, |ui| {

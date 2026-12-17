@@ -1,0 +1,103 @@
+//! Reshaping the later scan where moving and turning cannot make the seam match (html `pixelSeams`
+//! 4430 step 4, lines 4473-4503). Rounds of: fit a field to what is still off, bend the ORIGINAL scan
+//! once with all fields composed, measure again, keep it only if it measures better.
+
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use super::block::Grey;
+use super::field::{self, Field};
+use super::measure::{self, Seam};
+use super::{better, reach_of, warp, Stop, PX};
+use crate::io::decode::Scan;
+use crate::model::piece::Piece;
+
+/// What the rounds work on.
+pub struct Job<'a> {
+    pub b: &'a Piece,
+    pub head: &'a [Piece],
+    /// The scan as it is before the reshape: every trial bends this one.
+    pub base: &'a Scan,
+    /// Block size the seam is measured with.
+    pub size: i64,
+    pub cancel: &'a AtomicBool,
+}
+
+/// Up to six rounds. `now` and `reach` follow the last accepted round. `greys[b.id]` always holds the
+/// grey of the last accepted scan; the pixels of it go to `best`. An error or cancel keeps what was
+/// accepted so far.
+pub fn rounds(
+    job: &Job,
+    greys: &mut HashMap<u32, Arc<Grey>>,
+    now: &mut Seam,
+    reach: &mut i64,
+    say: &dyn Fn(String),
+    name: &str,
+    best: &mut Option<Vec<u8>>,
+) -> Result<(), Stop> {
+    let mut total: Option<Field> = None;
+    // how much of the worst offset the previous round removed, and with which strength
+    let (mut last_ratio, mut last_g) = (0.0f64, 1.0f64);
+    for k in 0..6 {
+        if now.p90 <= PX.warp_above {
+            break;
+        }
+        say(format!("{name} \u{b7} fitting seam"));
+        let f0 = field::fit(job.base.w, job.base.h, &now.m);
+        // each round keeps a steady share of what is left: ask for about 60 % of the way to zero,
+        // between 2x and 3x
+        let mut g1 = PX.over_relax;
+        if k > 1 && last_ratio > 0.0 {
+            let rho = (1.0 - (1.0 - last_ratio) / last_g).min(0.95);
+            g1 = PX.over_relax.max((0.6 / (1.0 - rho)).min(3.0));
+        }
+        // stronger step first (rounds 2 and later), the normal one if that does not measure better
+        let (two, one) = ([g1, 1.0], [1.0]);
+        let strengths: &[f64] = if k > 0 { &two[..] } else { &one[..] };
+        let accepted_grey = greys.get(&job.b.id).cloned();
+        let mut accepted = None;
+        for &gam in strengths {
+            let step = if gam == 1.0 { f0.clone() } else { f0.scaled(gam) };
+            let trial = field::compose(total.as_ref(), step);
+            let data = warp::warp(job.base, &trial, job.cancel)?;
+            greys.insert(job.b.id, Arc::new(Grey::raw(job.base.w, job.base.h, job.base.channels, &data)));
+            let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.cancel) {
+                Ok(next) => next,
+                Err(stop) => {
+                    restore(greys, job.b.id, &accepted_grey);
+                    return Err(stop);
+                }
+            };
+            if better(&next, now) {
+                accepted = Some((trial, data, next, gam));
+                break;
+            }
+            restore(greys, job.b.id, &accepted_grey);
+        }
+        let Some((trial, data, next, used)) = accepted else { break };
+        let gain = now.p90 - next.p90;
+        last_ratio = next.p90 / now.p90;
+        last_g = used;
+        *now = next;
+        *reach = reach_of(now);
+        total = Some(trial);
+        *best = Some(data);
+        if gain < PX.warp_min_gain {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn restore(greys: &mut HashMap<u32, Arc<Grey>>, id: u32, grey: &Option<Arc<Grey>>) {
+    if let Some(g) = grey {
+        greys.insert(id, Arc::clone(g));
+    }
+}
+
+/// The reshaped scan: new pixels, the thumbnail kept (html: invisible at 140 px), preview made again.
+pub fn settle(old: &Scan, data: Vec<u8>) -> Scan {
+    let preview = crate::io::thumb::preview(old.w, old.h, old.channels, &data);
+    Scan { w: old.w, h: old.h, channels: old.channels, data, thumb: old.thumb.clone(), preview, notes: old.notes.clone(), folder: old.folder.clone() }
+}

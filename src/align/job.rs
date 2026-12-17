@@ -39,6 +39,8 @@ pub enum Event {
     Arranged { pieces: Vec<Piece>, rows: usize, cols: usize, guess: bool },
     /// Auto-Fix has cropped the aligned pieces and checked which way is up. `turned`: the layout was upside down.
     Settled { pieces: Vec<Piece>, turned: bool },
+    /// The seam fit has bent a scan: this is its new image. The old one stays in the undo step.
+    Reshaped { id: u32, scan: Arc<Scan> },
     /// A piece could not be placed.
     Failed(String),
     /// The run is over. `fit`: show the whole layout.
@@ -158,7 +160,7 @@ fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) 
         let mut list = anchors;
         list.push(piece);
         let at = list.len() - 1;
-        let stopped = seams::stage(&mut list, Some(at), run.images, run.cancel, run.say);
+        let stopped = seams::stage(&mut list, Some(at), run.images, run.cancel, run.say, run.params.reshape, &|id, scan| send(Event::Reshaped { id, scan }));
         if let Some(moved) = list.pop() {
             send(placed(&moved));
         }
@@ -250,7 +252,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Eve
     joint(run, &mut done, send)?;
     // html 4546: pixel-exact seams, each piece against the ones placed before it
     if done.len() >= 2 {
-        let stopped = seams::stage(&mut done, None, run.images, run.cancel, run.say);
+        let stopped = seams::stage(&mut done, None, run.images, run.cancel, run.say, run.params.reshape, &|id, scan| send(Event::Reshaped { id, scan }));
         for p in &done[1..] {
             send(placed(p));
         }

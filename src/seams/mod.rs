@@ -1,11 +1,14 @@
-//! Pixel-exact seams, part 1 (html 3779-4340, `pixelSeams` 4430 steps 1 to 3): measure the offset left
-//! in many blocks along each overlap, then move (and where safe turn) the later scan to remove it.
-//! Reshaping the scan (html step 4) is NOT here yet. CPU only.
+//! Pixel-exact seams (html 3779-4509, `pixelSeams` 4430): measure the offset left in many blocks along
+//! each overlap, move (and where safe turn) the later scan to remove it, then bend it slightly where
+//! that is not enough. CPU only.
 
 mod affine;
 mod block;
+mod field;
 mod measure;
+mod reshape;
 mod rigid;
+mod warp;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,9 +27,16 @@ pub struct Px {
     pub max_blocks: usize,
     pub min_score: f64,
     pub rigid_min_gain: f64,
+    /// Reshape rounds go on while the 90th percentile offset is above this, px.
+    pub warp_above: f64,
+    /// A reshape round that gains less than this stops the rounds, px.
+    pub warp_min_gain: f64,
+    /// From the second round on, try a correction this many times as strong first.
+    pub over_relax: f64,
 }
 
-pub const PX: Px = Px { t: 96, r: 20, max_blocks: 700, min_score: 0.6, rigid_min_gain: 0.02 };
+pub const PX: Px =
+    Px { t: 96, r: 20, max_blocks: 700, min_score: 0.6, rigid_min_gain: 0.02, warp_above: 0.2, warp_min_gain: 0.03, over_relax: 2.0 };
 
 /// The run was cancelled.
 pub struct Stop;
@@ -42,19 +52,21 @@ fn reach_of(s: &Seam) -> i64 {
     PX.r.min(8i64.max(m.ceil() as i64 + 4))
 }
 
-/// Html `pixelSeams` without the reshape: each piece after the first against the ones before it, in list
-/// order. `only` = the one piece to fit. Pieces that were moved get a new pose; one still more than a
-/// pixel off at the 90th percentile is marked `warn`.
+/// Html `pixelSeams`: each piece after the first against the ones before it, in list order. `only` = the
+/// one piece to fit. Pieces that were moved get a new pose; one still more than a pixel off at the 90th
+/// percentile is marked `warn`. `reshape`: also bend a scan where moving is not enough; a bent scan is
+/// handed to `emit` (piece id, new scan) as soon as the piece is done, the old one stays in `images`.
 pub fn stage(
     list: &mut [Piece],
     only: Option<usize>,
-    scans: &HashMap<u32, Arc<Scan>>,
+    images: &HashMap<u32, Arc<Scan>>,
     cancel: &AtomicBool,
     say: &dyn Fn(String),
+    reshape: bool,
+    emit: &dyn Fn(u32, Arc<Scan>),
 ) -> Result<(), Stop> {
-    // grey planes: made once per run, not once per tap
-    let greys: HashMap<u32, Arc<Grey>> = list.iter().filter_map(|p| scans.get(&p.id).map(|s| (p.id, Arc::new(Grey::new(s))))).collect();
-    let scans = &greys;
+    // grey planes: made once per run, not once per tap; a reshaped scan gets a new one
+    let mut greys: HashMap<u32, Arc<Grey>> = list.iter().filter_map(|p| images.get(&p.id).map(|s| (p.id, Arc::new(Grey::new(s))))).collect();
     for i in 1..list.len() {
         if only.is_some_and(|o| o != i) {
             continue;
@@ -66,12 +78,12 @@ pub fn stage(
         let mut reach = 0;
         let mut fine = 0;
         let size = |fine: i64| if fine == 0 { PX.t } else { fine };
-        let mut now = measure::measure(b, head, scans, size(fine), reach, cancel)?;
+        let mut now = measure::measure(b, head, &greys, size(fine), reach, cancel)?;
         if now.n < 6 {
             // sparse line work: smaller blocks
             for t in [64, 48] {
                 fine = t;
-                let alt = measure::measure(b, head, scans, size(fine), reach, cancel)?;
+                let alt = measure::measure(b, head, &greys, size(fine), reach, cancel)?;
                 if alt.n >= 6 {
                     now = alt;
                     break;
@@ -91,7 +103,7 @@ pub fn stage(
             let pose = (b.x, b.y, b.rot);
             let r = rigid::seam_rigid(b, &now.m);
             rigid::apply(b, &r);
-            let next = match measure::measure(b, head, scans, size(fine), reach, cancel) {
+            let next = match measure::measure(b, head, &greys, size(fine), reach, cancel) {
                 Ok(next) => next,
                 Err(stop) => {
                     (b.x, b.y, b.rot) = pose; // the unmeasured move is taken back
@@ -109,9 +121,22 @@ pub fn stage(
                 break;
             }
         }
+        // what moving cannot remove: bend the scan; a cancel or an error keeps the rounds accepted so far
+        let mut stopped: Result<(), Stop> = Ok(());
+        if reshape && now.p90 > PX.warp_above {
+            if let Some(base) = images.get(&b.id) {
+                let job = reshape::Job { b: &*b, head: &*head, base: &**base, size: size(fine), cancel };
+                let mut best = None;
+                stopped = reshape::rounds(&job, &mut greys, &mut now, &mut reach, say, &name, &mut best);
+                if let Some(data) = best {
+                    emit(b.id, Arc::new(reshape::settle(base, data)));
+                }
+            }
+        }
         if now.p90 > 1.0 {
             b.warn = true;
         }
+        stopped?;
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop);
         }

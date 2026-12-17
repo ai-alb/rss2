@@ -26,11 +26,13 @@ pub struct Params {
     pub inset: f64,
     /// Auto-Fix: largest blurry strip that may be cropped, percent. 0: off.
     pub soft: f64,
+    /// "Pixel-exact seams (reshape if needed)": bend a scan where moving it cannot fix the seam.
+    pub reshape: bool,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, inset: 1.0, soft: 3.0 }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, inset: 1.0, soft: 3.0, reshape: true }
     }
 }
 

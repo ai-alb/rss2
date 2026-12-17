@@ -6,7 +6,7 @@
 //! again, least recently used first, when more than `FULL_CAP` bytes would be held.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use eframe::egui::PaintCallbackInfo;
 use eframe::egui_wgpu::{CallbackResources, CallbackTrait, ScreenDescriptor};
@@ -75,6 +75,8 @@ struct Tex {
 }
 
 struct Slot {
+    /// The scan the textures were made from: a reshaped scan is a new one and gets new textures.
+    src: Weak<Scan>,
     preview: Tex,
     full: Option<Tex>,
     /// Frame number of the last use.
@@ -213,9 +215,14 @@ impl Gpu {
         });
         // every piece drawn now is marked as used before any texture is made, so none of them is dropped for room
         for d in &frame.draws {
+            if self.slots.get(&d.id).is_some_and(|s| !std::ptr::eq(s.src.as_ptr(), Arc::as_ptr(&d.scan))) {
+                if let Some(old) = self.slots.remove(&d.id) {
+                    self.full_bytes -= old.full.as_ref().map_or(0, |t| t.bytes);
+                }
+            }
             if !self.slots.contains_key(&d.id) {
                 let preview = self.make_preview(device, queue, &d.scan.preview);
-                self.slots.insert(d.id, Slot { preview, full: None, used: self.frame });
+                self.slots.insert(d.id, Slot { src: Arc::downgrade(&d.scan), preview, full: None, used: self.frame });
             }
             if let Some(slot) = self.slots.get_mut(&d.id) {
                 slot.used = self.frame;

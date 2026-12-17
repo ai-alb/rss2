@@ -63,11 +63,16 @@ pub struct Grey {
 
 impl Grey {
     pub fn new(s: &Scan) -> Grey {
-        let (w, h) = (s.w as usize, s.h as usize);
-        let d: Vec<f32> = if s.channels == 1 {
-            s.data.iter().take(w * h).map(|&v| f32::from(v)).collect()
+        Grey::raw(s.w, s.h, s.channels, &s.data)
+    }
+
+    /// The grey plane of loose pixels (1 or 3 bytes per pixel).
+    pub fn raw(w: u32, h: u32, channels: u8, data: &[u8]) -> Grey {
+        let (w, h) = (w as usize, h as usize);
+        let d: Vec<f32> = if channels == 1 {
+            data.iter().take(w * h).map(|&v| f32::from(v)).collect()
         } else {
-            s.data.chunks_exact(3).take(w * h).map(|p| f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114).collect()
+            data.chunks_exact(3).take(w * h).map(|p| f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114).collect()
         };
         Grey { w, h, d }
     }

@@ -5,6 +5,7 @@ const THUMB_LONG: usize = 140;
 /// Longest side of the canvas preview in pixels, as the html's 2048 (`ps`).
 pub const PREVIEW_LONG: usize = 2048;
 
+#[derive(Clone)]
 pub struct Thumb {
     pub w: u32,
     pub h: u32,
