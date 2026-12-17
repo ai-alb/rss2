@@ -35,6 +35,23 @@ impl Frame {
         }
     }
 
+    /// These margins with one side at `value` (whole pixels), for the box `b` round the pieces. The
+    /// canvas keeps at least `MIN_CANVAS` pixels.
+    pub fn with(mut self, side: Side, value: f64, b: Bounds) -> Self {
+        if !value.is_finite() {
+            return self;
+        }
+        let (other, span) = match side {
+            Side::Left => (self.r, b.w()),
+            Side::Right => (self.l, b.w()),
+            Side::Top => (self.b, b.h()),
+            Side::Bottom => (self.t, b.h()),
+        };
+        let least = (MIN_CANVAS - span - f64::from(other)).ceil().clamp(-LIMIT, LIMIT);
+        self.set(side, value.round().clamp(-LIMIT, LIMIT).max(least) as i32);
+        self
+    }
+
     fn set(&mut self, side: Side, v: i32) {
         match side {
             Side::Left => self.l = v,
@@ -87,23 +104,31 @@ impl Sheet {
         let Some(b) = self.bounds() else {
             return;
         };
-        if !value.is_finite() {
-            return;
-        }
-        let (other, span) = match side {
-            Side::Left => (self.frame.r, b.w()),
-            Side::Right => (self.frame.l, b.w()),
-            Side::Top => (self.frame.b, b.h()),
-            Side::Bottom => (self.frame.t, b.h()),
-        };
-        let least = (MIN_CANVAS - span - f64::from(other)).ceil().clamp(-LIMIT, LIMIT);
-        let v = value.round().clamp(-LIMIT, LIMIT).max(least) as i32;
-        if v == self.frame.get(side) {
+        let next = self.frame.with(side, value, b);
+        if next == self.frame {
             return;
         }
         // piece ids start at 1, so 0 stands for the frame
         self.remember_once(0, "frame", "canvas size");
-        self.frame.set(side, v);
+        self.frame = next;
+    }
+
+    /// Makes all four borders a step wider (`way` 1) or narrower (-1). The step is half a percent of
+    /// the long side.
+    pub fn step_borders(&mut self, way: i32) {
+        let Some(b) = self.bounds() else {
+            return;
+        };
+        let step = (b.w().max(b.h()) * 0.005).round().max(2.0) * f64::from(way);
+        let mut next = self.frame;
+        for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
+            next = next.with(side, f64::from(next.get(side)) + step, b);
+        }
+        if next == self.frame {
+            return;
+        }
+        self.remember_once(0, "frame", "canvas size");
+        self.frame = next;
     }
 
     /// Takes all margins away.

@@ -5,6 +5,7 @@ use eframe::egui;
 use super::App;
 use crate::align::job as align_job;
 use crate::autofix::flip;
+use crate::finish;
 use crate::model::piece::Piece;
 use crate::ui::sidebar::Tone;
 
@@ -13,6 +14,8 @@ pub(super) struct Auto {
     /// Of all pieces, followed by the alignment. False: of the selected one only.
     pub all: bool,
     pub guess: bool,
+    /// What the straightening and the borders had to say.
+    pub notes: Vec<String>,
     /// What went wrong while the scans were loaded, kept for the last message.
     pub load_problems: Option<String>,
     /// When the click came (html `t0`, 4561).
@@ -44,14 +47,14 @@ impl App {
             self.say(if all { "Load at least one scan." } else { "Select a piece first." }, Tone::Bad);
             return;
         }
-        self.canvas.set_cropping(false);
+        self.canvas.end_modes();
         self.sheet.remember(if all { "auto-fix all & align" } else { "auto-fix selected" });
         self.sheet.turned &= !all;
         if all {
             self.sheet.align_secs = None;
         }
         self.failures.clear();
-        self.auto = Some(Auto { all, guess: false, load_problems: None, started: std::time::Instant::now() });
+        self.auto = Some(Auto { all, guess: false, notes: Vec::new(), load_problems: None, started: std::time::Instant::now() });
         self.say("Auto-Fix\u{2026}", Tone::Plain);
         let task = align_job::Task::Auto { pieces: self.sheet.pieces.clone(), targets, grid: (self.sheet.rows, self.sheet.cols, self.sheet.overlap), align: all };
         self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
@@ -90,6 +93,40 @@ impl App {
         self.say(format!("Image turned {size}\u{b0} {way}."), Tone::Ok);
     }
 
+    /// "Straighten": turns the whole image upright by its own lines (design D22).
+    pub(super) fn straighten(&mut self) {
+        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+            return;
+        }
+        match finish::upright(&self.sheet.pieces, &self.sheet.images) {
+            Ok(Some(degrees)) => {
+                self.sheet.remember("straighten");
+                finish::turn(&mut self.sheet.pieces, degrees);
+                self.say(finish::turned_text(degrees), Tone::Ok);
+            }
+            Ok(None) => self.say("The image is straight already.", Tone::Ok),
+            Err(why) => self.say(format!("Not straightened: {why}."), Tone::Bad),
+        }
+    }
+
+    /// "Even borders": canvas margins that leave one border width round the writing (design D22).
+    pub(super) fn even_borders(&mut self) {
+        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+            return;
+        }
+        match finish::even_borders(&self.sheet.pieces, &self.sheet.images) {
+            Ok((frame, border)) => {
+                if frame != self.sheet.frame {
+                    self.sheet.remember("even borders");
+                    self.sheet.frame = frame;
+                }
+                self.canvas.fit_wanted = true;
+                self.say(format!("Borders set to {border} px on all sides."), Tone::Ok);
+            }
+            Err(why) => self.say(format!("Borders not evened: {why}."), Tone::Bad),
+        }
+    }
+
     /// The last message of an Auto-Fix that was not cancelled.
     pub(super) fn auto_done(&mut self, auto: Auto) {
         if auto.all {
@@ -106,6 +143,7 @@ impl App {
             });
         }
         parts.extend(self.failures.iter().cloned());
+        parts.extend(auto.notes);
         if auto.guess {
             parts.push("Which way is up is a best guess: if everything is upside down, press \u{201c}Turn layout 180\u{b0}\u{201d}.".to_string());
         }

@@ -17,7 +17,9 @@ use super::one::{Fail, Found, Run, Searched};
 use super::{near_anchors, overlap, Params};
 use crate::autofix::arrange::{self, Stop};
 use crate::autofix::flip;
+use crate::finish;
 use crate::io::decode::Scan;
+use crate::model::frame::Frame;
 use crate::model::piece::Piece;
 use crate::seams::{self, gpu::Matcher};
 
@@ -40,7 +42,8 @@ pub enum Event {
     /// Auto-Fix has turned and placed the pieces.
     Arranged { pieces: Vec<Piece>, rows: usize, cols: usize, guess: bool },
     /// Auto-Fix has cropped the aligned pieces and checked which way is up. `turned`: the layout was upside down.
-    Settled { pieces: Vec<Piece>, turned: bool },
+    /// `frame`: new canvas margins, when the borders were evened. `notes`: what the finishing steps did.
+    Settled { pieces: Vec<Piece>, turned: bool, frame: Option<Frame>, notes: Vec<String> },
     /// The seam fit has bent a scan: this is its new image. The old one stays in the undo step.
     Reshaped { id: u32, scan: Arc<Scan> },
     /// A piece could not be placed.
@@ -276,8 +279,43 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     let flipped = Instant::now();
     let turned = visible.len() >= 4 && flip::upside_down(&visible, run.images) && flip::turn_around(&mut visible);
     crate::diag::add(crate::diag::Slot::Flip, flipped.elapsed());
-    send(Event::Settled { pieces: visible, turned });
+    let (frame, notes) = finishing(run, &mut visible);
+    if run.cancel.load(Ordering::Relaxed) {
+        return Err(Cancelled);
+    }
+    send(Event::Settled { pieces: visible, turned, frame, notes });
     Ok(())
+}
+
+/// Straightens the aligned picture and evens its borders, as far as both are switched on. A seam fit
+/// may have bent scans by now: their first images are close enough to measure lines and writing on.
+fn finishing(run: &Run, pieces: &mut [Piece]) -> (Option<Frame>, Vec<String>) {
+    let mut notes = Vec::new();
+    if run.params.straighten {
+        (run.say)("Straightening\u{2026}".to_string());
+        match finish::upright(pieces, run.images) {
+            Ok(Some(degrees)) => {
+                finish::turn(pieces, degrees);
+                notes.push(finish::turned_text(degrees));
+            }
+            Ok(None) => {}
+            Err(why) => notes.push(format!("Not straightened: {why}.")),
+        }
+    }
+    let mut frame = None;
+    if run.params.borders {
+        if pieces.iter().any(|p| p.warn) {
+            // a piece in the wrong place would give the wrong borders
+            notes.push("Borders not evened: check the seams first, then press Even borders.".to_string());
+        } else {
+            (run.say)("Evening the borders\u{2026}".to_string());
+            match finish::even_borders(pieces, run.images) {
+                Ok((found, _)) => frame = Some(found),
+                Err(why) => notes.push(format!("Borders not evened: {why}.")),
+            }
+        }
+    }
+    (frame, notes)
 }
 
 /// `matched`: pieces that may start from the place they have now. `auto`: part of Auto-Fix & Align,

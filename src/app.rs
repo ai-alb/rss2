@@ -291,7 +291,7 @@ impl App {
             }
             align_job::Task::One(Box::new(piece), others)
         };
-        self.canvas.set_cropping(false);
+        self.canvas.end_modes();
         self.sheet.remember(if all { "align all" } else { "align selected" });
         self.failures.clear();
         self.auto = None;
@@ -323,7 +323,13 @@ impl App {
                     auto.guess = guess;
                 }
             }
-            align_job::Event::Settled { pieces, turned } => {
+            align_job::Event::Settled { pieces, turned, frame, notes } => {
+                if let Some(frame) = frame {
+                    self.sheet.frame = frame;
+                }
+                if let Some(auto) = &mut self.auto {
+                    auto.notes = notes;
+                }
                 for new in pieces {
                     if let Some(p) = self.sheet.piece_mut(new.id) {
                         *p = new;
@@ -386,6 +392,11 @@ impl App {
             }
             Action::Piece(action) => self.act_piece(action),
             Action::TurnAll(degrees) => self.turn_all(degrees),
+            Action::Straighten => self.straighten(),
+            Action::EvenBorders => self.even_borders(),
+            Action::Borders(way) => self.sheet.step_borders(way),
+            Action::FrameMode => self.canvas.set_framing(!self.canvas.framing),
+            Action::Grid(on) => self.canvas.grid = on,
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::AddMany => self.start(ctx, None, None),
@@ -483,7 +494,7 @@ impl eframe::App for App {
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let aligning = self.aligner.busy().then_some(self.aligner.doing.as_str());
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, grid: self.canvas.grid, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let free = !self.confirming && !self.aligner.busy();
         let busy = self.aligner.busy() || self.loader.busy() || self.exporter.busy();
@@ -503,7 +514,7 @@ impl eframe::App for App {
                 self.confirming = false;
                 if yes {
                     self.sheet.clear();
-                    self.canvas.set_cropping(false);
+                    self.canvas.end_modes();
                     self.say(format!("Removed {count} scan(s)."), Tone::Ok);
                 }
             }

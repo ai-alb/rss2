@@ -5,6 +5,7 @@ mod app;
 mod autofix;
 mod diag;
 mod export;
+mod finish;
 mod io;
 mod load;
 mod model;

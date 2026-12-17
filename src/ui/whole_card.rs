@@ -4,13 +4,29 @@
 use eframe::egui::{self, RichText};
 
 use super::piece::{button, columns, labelled, number_with, Wheel};
-use super::sidebar::{self, Action};
+use super::sidebar::{self, Action, Look};
 use super::{glyph, theme};
 use crate::model::crop::Side;
 use crate::model::sheet::Sheet;
 
-pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, angle: &mut f64, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look, angle: &mut f64, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
+    let crop = columns(ui, 1);
+    let text = if look.framing { "Done cropping" } else { "Crop with mouse" };
+    if button(ui, crop[0], Some(glyph::Glyph::Fit), text, look.framing, "Drag the edges and corners of the whole stitched image on the canvas. Esc or Enter finishes.") {
+        *action = Some(Action::FrameMode);
+    }
+    let even = columns(ui, 1);
+    if button(ui, even[0], None, "Even borders", false, "Give the stitched image the same border on all four sides of the writing. Only blank paper is cut.") {
+        *action = Some(Action::EvenBorders);
+    }
+    let steps = columns(ui, 2);
+    if button(ui, steps[0], None, "Narrower", false, "Make all four borders a little narrower.") {
+        *action = Some(Action::Borders(-1));
+    }
+    if button(ui, steps[1], None, "Wider", false, "Make all four borders a little wider.") {
+        *action = Some(Action::Borders(1));
+    }
     let note = "Canvas margins in px: plus grows the canvas, minus cuts it.";
     ui.label(RichText::new(note).size(10.64).color(theme::MUTED));
     let f = sheet.frame;
@@ -31,6 +47,14 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, angle: &mut f64, action: &mut 
         sheet.reset_frame();
     }
 
+    let auto = columns(ui, 1);
+    if button(ui, auto[0], None, "Straighten", false, "Find the tilt from the text and ruled lines of the stitched image and turn it upright.") {
+        *action = Some(Action::Straighten);
+    }
+    let mut grid = look.grid;
+    if super::check::checkbox(ui, &mut grid, "Gridlines").on_hover_text("Level and plumb lines over the canvas, to judge whether the image is upright.").changed() {
+        *action = Some(Action::Grid(grid));
+    }
     let one = labelled(ui, &["Turn angle (\u{b0})"]);
     if let Some(v) = number_with(ui, one[0], *angle, 2, 0.05, Wheel::Step(0.05)) {
         *angle = v.clamp(0.01, 45.0);

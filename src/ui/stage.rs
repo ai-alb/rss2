@@ -53,8 +53,11 @@ fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
     if let Some(b) = sheet.canvas() {
         text.push_str(&format!(" \u{b7} canvas {} \u{d7} {} px", b.w().ceil(), b.h().ceil()));
     }
+    if canvas.framing {
+        text.push_str(" \u{b7} drag the edges to crop, Esc when done");
+    }
     if canvas.mode == Mode::Final {
-        if canvas.cropping {
+        if canvas.cropping || canvas.framing {
             text.push_str(" \u{b7} final look is off while cropping");
         } else if canvas.fin.busy {
             text.push_str(" \u{b7} rendering final look\u{2026}");

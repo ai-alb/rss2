@@ -117,11 +117,15 @@ pub fn run(
     let mut turns: Vec<u32> = nodes.iter().map(|n| n.turn).collect();
     let mut later = Vec::new();
     // crop plans first, all at once: each reads only its own piece
-    let inset = params.inset;
+    let (cut, inset) = (params.crop, params.inset);
     let todo = &nodes[fixed.len()..];
     let plans = crate::par::map(todo.len(), |k| {
         let n = &todo[k];
-        crop::plan(n.pic, n.w, n.h, &n.page, inset)
+        if cut {
+            crop::plan(n.pic, n.w, n.h, &n.page, inset)
+        } else {
+            None
+        }
     });
     let planned_at = began.elapsed();
     for (k, planned) in (fixed.len()..nodes.len()).zip(plans) {

@@ -38,6 +38,10 @@ pub struct Look<'a> {
     pub status: &'a Status,
     /// Crop with the mouse is on.
     pub cropping: bool,
+    /// Cropping the whole image with the mouse is on.
+    pub framing: bool,
+    /// The gridlines over the canvas are on.
+    pub grid: bool,
     /// Where files are being dragged over the window.
     pub drag: Option<egui::Pos2>,
     /// An export is running.
@@ -72,6 +76,16 @@ pub enum Action {
     AutoAll,
     /// Turn the whole image by this many degrees, clockwise.
     TurnAll(f64),
+    /// Turn the whole image upright by its own lines.
+    Straighten,
+    /// Set the canvas so all four borders have one width.
+    EvenBorders,
+    /// All four borders a step wider (1) or narrower (-1).
+    Borders(i32),
+    /// Start or end cropping the whole image with the mouse.
+    FrameMode,
+    /// Show or hide the gridlines.
+    Grid(bool),
 }
 
 pub struct Sidebar {
@@ -149,7 +163,7 @@ impl Sidebar {
                         } else if i == 1 {
                             align_card::body(ui, &mut self.align, sheet, look.aligning, look.searched, &mut action);
                         } else if i == 2 {
-                            whole_card::body(ui, sheet, &mut self.turn_deg, &mut action);
+                            whole_card::body(ui, sheet, look, &mut self.turn_deg, &mut action);
                         } else {
                             export_card::body(ui, &mut self.export);
                         }

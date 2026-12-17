@@ -9,6 +9,7 @@ use eframe::egui_wgpu;
 use super::camera::View;
 use super::crop::{self, Edges};
 use super::fin::Fin;
+use super::frame_edit::{self, Grip};
 use super::gpu::{Draw, Frame};
 use crate::export::plan::Settings;
 use crate::model::piece::Piece;
@@ -40,6 +41,7 @@ enum Drag {
     Pan,
     Piece { id: u32, moved: bool },
     Crop { id: u32, edges: Edges, moved: bool },
+    Frame { grip: Grip, moved: bool },
 }
 
 pub struct Canvas {
@@ -50,6 +52,10 @@ pub struct Canvas {
     pub fit_wanted: bool,
     /// Crop with the mouse: the selected piece shows its whole image and its crop edges can be dragged.
     pub cropping: bool,
+    /// Crop the whole image with the mouse: the edges of the output canvas can be dragged.
+    pub framing: bool,
+    /// Level and plumb lines over the stage.
+    pub grid: bool,
     drag: Option<Drag>,
     /// The Final look: its render and picture.
     pub fin: Fin,
@@ -57,7 +63,7 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new() -> Self {
-        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, cropping: false, drag: None, fin: Fin::new() }
+        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, cropping: false, framing: false, grid: false, drag: None, fin: Fin::new() }
     }
 
     /// True while the mouse holds something on the canvas.
@@ -68,9 +74,34 @@ impl Canvas {
     /// Ends or starts cropping with the mouse. What a drag cropped so far stays.
     pub fn set_cropping(&mut self, on: bool) {
         self.cropping = on;
+        self.framing &= !on;
         if !on && matches!(self.drag, Some(Drag::Crop { .. })) {
             self.drag = None;
         }
+    }
+
+    /// Ends or starts cropping the whole image with the mouse. The two kinds of cropping exclude each other.
+    pub fn set_framing(&mut self, on: bool) {
+        if on {
+            self.set_cropping(false);
+        } else if matches!(self.drag, Some(Drag::Frame { .. })) {
+            self.drag = None;
+        }
+        self.framing = on;
+    }
+
+    /// Ends both kinds of cropping.
+    pub fn end_modes(&mut self) {
+        self.set_cropping(false);
+        self.set_framing(false);
+    }
+
+    /// The canvas edges under a stage position, while cropping the whole image.
+    fn grip_at(&self, stage: Rect, sheet: &Sheet, pos: Pos2) -> Option<Grip> {
+        if !self.framing {
+            return None;
+        }
+        frame_edit::hit(frame_edit::on_screen(&sheet.canvas()?, self.view, stage), pos)
     }
 
     /// The crop edges of the selected piece under a stage position, while cropping.
@@ -112,7 +143,7 @@ impl Canvas {
         if self.mode != Mode::Final {
             // html 1045: leaving the mode frees the picture and stops the render
             self.fin.release();
-        } else if !self.cropping && sheet.pieces.iter().any(|p| p.visible) {
+        } else if !self.cropping && !self.framing && sheet.pieces.iter().any(|p| p.visible) {
             self.fin.step(ui.ctx(), stage, self.view, ppp, sheet, settings);
         }
         self.draw(ui, stage, sheet, ppp);
@@ -133,22 +164,25 @@ impl Canvas {
             from_press = origin.and_then(|o| ui.input(|i| i.pointer.latest_pos()).map(|p| p - o));
             let primary = response.drag_started_by(PointerButton::Primary) && !space;
             let edges = origin.filter(|_| primary).and_then(|o| self.crop_edges(stage, sheet, o));
+            let grip = origin.filter(|_| primary).and_then(|o| self.grip_at(stage, sheet, o));
             let hit = match origin {
-                Some(o) if primary && edges.is_none() => {
+                // while the whole image is cropped the pieces stay where they are
+                Some(o) if primary && edges.is_none() && !self.framing => {
                     let (x, y) = self.sheet_at(stage, o);
                     sheet.hit(x, y)
                 }
                 _ => None,
             };
-            self.drag = Some(match (edges, hit) {
-                (Some((id, edges)), _) => Drag::Crop { id, edges, moved: false },
-                (None, Some(id)) => {
+            self.drag = Some(match (grip, edges, hit) {
+                (Some(grip), _, _) => Drag::Frame { grip, moved: false },
+                (None, Some((id, edges)), _) => Drag::Crop { id, edges, moved: false },
+                (None, None, Some(id)) => {
                     sheet.sel = Some(id);
                     Drag::Piece { id, moved: false }
                 }
-                (None, None) => Drag::Pan,
+                (None, None, None) => Drag::Pan,
             });
-        } else if response.clicked_by(PointerButton::Primary) && !space {
+        } else if response.clicked_by(PointerButton::Primary) && !space && !self.framing {
             response.request_focus();
             // a click on a crop edge changes nothing, not even the selection
             let pos = response.interact_pointer_pos().filter(|&o| self.crop_edges(stage, sheet, o).is_none());
@@ -200,6 +234,19 @@ impl Canvas {
                         }
                     }
                 }
+                Some(Drag::Frame { grip, moved }) => {
+                    if let (Some((x, y)), Some(b)) = (pointer, sheet.bounds()) {
+                        let next = grip.drag(sheet.frame, b, x, y);
+                        if next != sheet.frame {
+                            // one undo step per drag, taken at the first change
+                            if !*moved {
+                                sheet.remember("crop image");
+                                *moved = true;
+                            }
+                            sheet.frame = next;
+                        }
+                    }
+                }
                 None => {}
             }
         }
@@ -208,8 +255,12 @@ impl Canvas {
         }
         let cursor = match &self.drag {
             Some(Drag::Crop { edges, .. }) => Some(edges.cursor()),
+            Some(Drag::Frame { grip, .. }) => Some(grip.cursor()),
             Some(_) => Some(CursorIcon::Grabbing),
             None => response.hover_pos().map(|pos| {
+                if let Some(grip) = self.grip_at(stage, sheet, pos) {
+                    return grip.cursor();
+                }
                 self.crop_edges(stage, sheet, pos).map_or(CursorIcon::Grab, |(_, edges)| edges.cursor())
             }),
         };
@@ -252,8 +303,18 @@ impl Canvas {
         if self.cropping && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.set_cropping(false);
         }
+        if self.framing && ui.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter)) {
+            self.set_framing(false);
+        }
         // a mouse drag in progress: its undo step would be stale
         if self.drag.is_some() {
+            return;
+        }
+        // no piece is moved or turned by a stray key while the whole image is cropped
+        if self.framing {
+            if ui.input(|i| i.key_pressed(Key::F)) {
+                self.fit(sheet, stage, ppp);
+            }
             return;
         }
         let m = ui.input(|i| i.modifiers);
@@ -370,24 +431,32 @@ impl Canvas {
         let alive = sheet.pieces.iter().map(|p| p.id).collect();
         painter.add(egui_wgpu::Callback::new_paint_callback(stage, Frame { draws, alive, multiply }));
         // the export's look over the plain pieces, once it is ready (html 734-737); not while cropping
-        if self.mode == Mode::Final && !self.cropping {
+        if self.mode == Mode::Final && !self.cropping && !self.framing {
             if let Some((texture, [x, y, w, h])) = self.fin.ready() {
                 let rect = Rect::from_two_pos(at(x, y), at(x + w, y + h));
                 painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
         }
-        // the edge of the output canvas, once a margin is set
-        if !sheet.frame.is_empty() {
+        // the output canvas: what lies outside it is hidden, or only dimmed while its edges are dragged
+        if (!sheet.frame.is_empty() || self.framing) && cropped.is_none() {
             if let Some(b) = sheet.canvas() {
-                let edge = Rect::from_two_pos(at(b.min_x, b.min_y), at(b.max_x, b.max_y));
-                painter.rect_stroke(edge, 0.0, Stroke::new(1.5, theme::ACCENT_TEXT), StrokeKind::Outside);
+                let edge = frame_edit::on_screen(&b, view, stage);
+                frame_edit::outside(&painter, stage, edge, self.framing);
+                if self.framing {
+                    frame_edit::handles(&painter, edge);
+                } else {
+                    painter.rect_stroke(edge, 0.0, Stroke::new(1.5, theme::ACCENT_TEXT), StrokeKind::Outside);
+                }
             }
         }
         if let Some(p) = cropped {
             crop::overlay(&painter, p, &at);
         }
-        if self.outlines {
+        if self.outlines && !self.framing {
             outlines(&painter, stage, sheet, at);
+        }
+        if self.grid {
+            frame_edit::gridlines(&painter, stage);
         }
     }
 }
