@@ -92,7 +92,7 @@ fn measure_inner(
         let (blk, half) = (picked[i], t as f64 / 2.0);
         Hit { x: blk.x as f64 + half, y: blk.y as f64 + half, dx: m.dx, dy: m.dy, w: m.score * m.score }
     };
-    if let Some(card) = card.filter(|c| c.usable()) {
+    if let Some(card) = card.filter(|c| c.usable() && !c.match_slow.get()) {
         match on_card(card, picked.len(), tt, rr, cancel, &pair) {
             Ok(found) => {
                 let hits: Vec<Hit> = found.into_iter().enumerate().filter_map(|(i, m)| m.map(|m| hit(i, m))).collect();
@@ -102,6 +102,7 @@ fn measure_inner(
                 }
             }
             Err(Failure::Cancelled) => return Err(Stop),
+            Err(Failure::Slower) => {}
             Err(Failure::Card(why)) => *card.failed.borrow_mut() = Some(why),
         }
     }
@@ -115,10 +116,13 @@ fn measure_inner(
 enum Failure {
     Cancelled,
     Card(String),
+    /// The processor is faster at this than the card.
+    Slower,
 }
 
 /// All picks on the card, batch by batch. The first blocks of a run are matched on the processor too;
-/// a card that disagrees is not used (html self-test, 0.03 px).
+/// a card that disagrees is not used (html self-test, 0.03 px). The first full batch is also timed on
+/// both: how fast a card is differs a lot from PC to PC, and the processor gives the reference result.
 fn on_card(
     card: &Matcher,
     count: usize,
@@ -145,6 +149,27 @@ fn on_card(
                 }
             }
             card.trusted.set(compared);
+        }
+        if !card.match_timed.get() && pairs.len() == BATCH {
+            // timed on a second submit, so that first-use set-up on the card does not count
+            let began = Instant::now();
+            card.run(&pairs, t, r).map_err(Failure::Card)?;
+            let on_gpu = began.elapsed();
+            let began = Instant::now();
+            on_threads(pairs.len(), cancel, |i| block::match_block(&pairs[i].0, &pairs[i].1, t, r)).map_err(|_| Failure::Cancelled)?;
+            let on_cpu = began.elapsed();
+            card.match_timed.set(true);
+            card.match_slow.set(on_cpu < on_gpu);
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+            crate::diag::note(format!(
+                "Seam matching, {BATCH} blocks: card {:.0} ms, processor {:.0} ms, using the {}",
+                ms(on_gpu),
+                ms(on_cpu),
+                if on_cpu < on_gpu { "processor" } else { "card" }
+            ));
+            if on_cpu < on_gpu {
+                return Err(Failure::Slower);
+            }
         }
         card.batches.set(card.batches.get() + 1);
         found.extend(out);

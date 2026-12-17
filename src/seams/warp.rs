@@ -15,11 +15,11 @@ use crate::io::decode::Scan;
 
 /// The pixels of `s` bent by `f`, same size and channels. Rows the field does not touch are copied.
 pub fn warp(s: &Scan, f: &Field, card: Option<&Matcher>, cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
-    if let Some(card) = card.filter(|c| c.usable()) {
+    if let Some(card) = card.filter(|c| c.usable() && !c.warp_slow.get()) {
         match card.warp(s, f, cancel) {
             Ok(out) => return Ok(out),
             Err(warp_gpu::Stop::Cancelled) => return Err(Stop),
-            Err(warp_gpu::Stop::TooBig) => {}
+            Err(warp_gpu::Stop::TooBig | warp_gpu::Stop::Slower) => {}
             Err(warp_gpu::Stop::Failed(why)) => *card.failed.borrow_mut() = Some(why),
         }
     }
@@ -28,7 +28,7 @@ pub fn warp(s: &Scan, f: &Field, card: Option<&Matcher>, cancel: &AtomicBool) ->
     if w == 0 || h == 0 || ch == 0 || s.data.len() < w * h * ch {
         return Ok(out);
     }
-    let threads = thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1)).clamp(1, 12);
+    let threads = threads();
     let bh = 64.max(h.div_ceil(threads * 4));
     {
         let bands: Mutex<Vec<(usize, &mut [u8])>> =
@@ -50,6 +50,11 @@ pub fn warp(s: &Scan, f: &Field, card: Option<&Matcher>, cancel: &AtomicBool) ->
         return Err(Stop);
     }
     Ok(out)
+}
+
+/// Threads the reshape runs on: all cores but one, at most 12.
+pub(super) fn threads() -> usize {
+    thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1)).clamp(1, 12)
 }
 
 /// Rows `y0..` of the result, as many as `out` holds.

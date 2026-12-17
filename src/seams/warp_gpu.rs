@@ -2,12 +2,13 @@
 //! band, so no buffer and no submit gets large.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use eframe::wgpu;
 
 use super::field::{Field, G};
 use super::gpu::Matcher;
-use super::warp::band;
+use super::warp::{band, threads};
 use crate::align::gpu::checked;
 use crate::io::decode::Scan;
 
@@ -18,6 +19,8 @@ pub enum Stop {
     Cancelled,
     /// This scan does not fit the card: the processor does it.
     TooBig,
+    /// The processor is faster at this than the card.
+    Slower,
     Failed(String),
 }
 
@@ -63,18 +66,34 @@ impl Matcher {
                 target.copy_from_slice(&s.data[y0 * w * ch..(y0 + n) * w * ch]);
                 continue;
             };
+            let began = Instant::now();
             self.one_band(s, &field, f.nx, (y0, n), reach, target)?;
+            let card_row = began.elapsed().as_secs_f64() / n as f64;
             if !self.warp_trusted.get() {
                 // the first rows the field moves, on the processor too (html self-test)
                 let m = (y0 + n - moved).min(64);
                 let mut own = vec![0u8; m * w * ch];
+                let began = Instant::now();
                 band(s, f, moved, &mut own);
+                // one thread did these rows; count on only half of the threads to share the rest well
+                let cpu_row = began.elapsed().as_secs_f64() / m as f64 / (threads() / 2).max(1) as f64;
                 let got = &target[(moved - y0) * w * ch..(moved - y0 + m) * w * ch];
                 let off = own.iter().zip(got).filter(|(a, b)| a.abs_diff(**b) > 2).count();
                 if off > own.len() / 1000 {
                     return Err(Stop::Failed("its reshaped pixels differ from the processor's".to_string()));
                 }
                 self.warp_trusted.set(true);
+                let slower = cpu_row < card_row;
+                crate::diag::note(format!(
+                    "Reshape, per 1000 rows: card {:.0} ms, processor about {:.0} ms, using the {}",
+                    card_row * 1e6,
+                    cpu_row * 1e6,
+                    if slower { "processor" } else { "card" }
+                ));
+                if slower {
+                    self.warp_slow.set(true);
+                    return Err(Stop::Slower);
+                }
             }
         }
         self.batches.set(self.batches.get() + 1);
@@ -84,9 +103,9 @@ impl Matcher {
     fn one_band(&self, s: &Scan, field: &wgpu::Buffer, nx: usize, (y0, n): (usize, usize), reach: usize, out: &mut [u8]) -> Result<(), Stop> {
         let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
         let (top, bottom) = (y0.saturating_sub(reach), h.min(y0 + n + reach));
-        let mut src = Vec::with_capacity((bottom - top) * w * 4);
-        for p in s.data[top * w * ch..bottom * w * ch].chunks_exact(ch) {
-            src.extend_from_slice(&[p[0], p.get(1).copied().unwrap_or(0), p.get(2).copied().unwrap_or(0), 0]);
+        let mut src = vec![0u8; (bottom - top) * w * 4];
+        for (to, from) in src.chunks_exact_mut(4).zip(s.data[top * w * ch..bottom * w * ch].chunks_exact(ch)) {
+            to[..ch].copy_from_slice(from);
         }
         let params: Vec<u8> =
             [w as i32, h as i32, G as i32, nx as i32, y0 as i32, n as i32, top as i32, 0].iter().flat_map(|v| v.to_le_bytes()).collect();

@@ -27,6 +27,11 @@ pub struct Matcher {
     pub trusted: Cell<bool>,
     /// The same for the reshape.
     pub warp_trusted: Cell<bool>,
+    /// Card and processor have been timed against each other on the matching, and the processor won.
+    pub match_timed: Cell<bool>,
+    pub match_slow: Cell<bool>,
+    /// The same for the reshape.
+    pub warp_slow: Cell<bool>,
     /// Batches matched and scans reshaped on the card.
     pub batches: Cell<usize>,
     /// Why the card was given up. It is not used after that.
@@ -54,7 +59,9 @@ impl Matcher {
         }
         let (pipe, warp_pipe) = pipes;
         let (trusted, warp_trusted) = (Cell::new(false), Cell::new(false));
-        Ok(Self { device, queue, pipe, warp_pipe, trusted, warp_trusted, batches: Cell::new(0), failed: RefCell::new(None) })
+        let (match_timed, match_slow, warp_slow) = (Cell::new(false), Cell::new(false), Cell::new(false));
+        let (batches, failed) = (Cell::new(0), RefCell::new(None));
+        Ok(Self { device, queue, pipe, warp_pipe, trusted, warp_trusted, match_timed, match_slow, warp_slow, batches, failed })
     }
 
     pub fn usable(&self) -> bool {

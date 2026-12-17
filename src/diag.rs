@@ -14,9 +14,11 @@ pub enum Slot {
     Card,
     /// All reshape rounds (they measure too).
     Reshape,
+    /// Redrawing the scan in a reshape round and making its grey plane.
+    Redraw,
 }
 
-static NANOS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static NANOS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 static CALLS: AtomicU64 = AtomicU64::new(0);
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -49,11 +51,12 @@ pub fn take() -> Vec<String> {
     let calls = CALLS.load(Relaxed);
     if calls > 0 {
         lines.push(format!(
-            "Seam detail: {calls} measures {:.1} s (windows {:.1} s, card {:.1} s), reshape rounds {:.1} s",
+            "Seam detail: {calls} measures {:.1} s (windows {:.1} s, card {:.1} s), reshape rounds {:.1} s (redraw {:.1} s)",
             secs(Slot::Measure),
             secs(Slot::Windows),
             secs(Slot::Card),
-            secs(Slot::Reshape)
+            secs(Slot::Reshape),
+            secs(Slot::Redraw)
         ));
     }
     if let Ok(mut notes) = NOTES.lock() {

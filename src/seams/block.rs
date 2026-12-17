@@ -1,6 +1,8 @@
 //! Check points of a seam: blocks of the later scan matched against the earlier one (html `pxBlocks`
 //! 3973, `pxMatch` 3993, GPU kernel 3786-3870 for the sampling).
 
+use std::thread;
+
 use super::affine::{matrix, Affine};
 use super::PX;
 use crate::io::decode::Scan;
@@ -69,12 +71,46 @@ impl Grey {
     /// The grey plane of loose pixels (1 or 3 bytes per pixel).
     pub fn raw(w: u32, h: u32, channels: u8, data: &[u8]) -> Grey {
         let (w, h) = (w as usize, h as usize);
-        let d: Vec<f32> = if channels == 1 {
-            data.iter().take(w * h).map(|&v| f32::from(v)).collect()
-        } else {
-            data.chunks_exact(3).take(w * h).map(|p| f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114).collect()
-        };
+        // one band per core: a full scan is tens of megapixels and a reshaped one is made again each round
+        let ch = if channels == 1 { 1 } else { 3 };
+        let mut d = vec![0.0f32; (data.len() / ch).min(w * h)];
+        let part = d.len().div_ceil(thread::available_parallelism().map_or(2, |n| n.get())).max(1);
+        thread::scope(|sc| {
+            for (out, src) in d.chunks_mut(part).zip(data.chunks(part * ch)) {
+                sc.spawn(move || {
+                    if ch == 1 {
+                        out.iter_mut().zip(src).for_each(|(o, &v)| *o = f32::from(v));
+                    } else {
+                        for (o, p) in out.iter_mut().zip(src.chunks_exact(3)) {
+                            *o = f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114;
+                        }
+                    }
+                });
+            }
+        });
         Grey { w, h, d }
+    }
+
+    /// The 4 x 4 taps from (x, y) weighted by `wx` and `wy`. Inside the plane the rows are read directly;
+    /// at an edge each tap is clamped. Same sums in the same order either way.
+    fn taps(&self, x: i64, y: i64, wx: &[f64; 4], wy: &[f64; 4]) -> f64 {
+        let inside = x >= 0 && y >= 0 && x + 3 < self.w as i64 && y + 3 < self.h as i64 && self.d.len() >= self.w * self.h;
+        let mut sum = 0.0;
+        for (j, wyj) in wy.iter().enumerate() {
+            let mut row = 0.0;
+            if inside {
+                let at = (y as usize + j) * self.w + x as usize;
+                for (wxk, &v) in wx.iter().zip(&self.d[at..at + 4]) {
+                    row += wxk * f64::from(v);
+                }
+            } else {
+                for (k, wxk) in wx.iter().enumerate() {
+                    row += wxk * f64::from(self.at(x + k as i64, y + j as i64));
+                }
+            }
+            sum += row * wyj;
+        }
+        sum
     }
 
     /// Grey of one pixel, edge clamped. 0 for a plane with no pixels.
@@ -136,15 +172,7 @@ pub fn window(a: &Grey, b: &Block, r: i64, s: usize) -> Vec<f64> {
             let (wx, wy) = (cubic(lx - flx), cubic(ly - fly));
             let x0 = ix as i64 + flx as i64 - 1;
             let y0 = iy as i64 + fly as i64 - 1;
-            let mut sum = 0.0;
-            for (jj, wyj) in wy.iter().enumerate() {
-                let mut row = 0.0;
-                for (k, wxk) in wx.iter().enumerate() {
-                    row += wxk * f64::from(a.at(x0 + k as i64, y0 + jj as i64));
-                }
-                sum += row * wyj;
-            }
-            out[j * s + i] = sum;
+            out[j * s + i] = a.taps(x0, y0, &wx, &wy);
         }
     }
     out
@@ -169,6 +197,50 @@ fn vertex(a: f64, b: f64, c: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+/// Lanes of the running sums below. The compiler only uses the vector unit on a float sum when the sum
+/// is already split like this (it may not reorder the additions itself).
+const LANES: usize = 8;
+
+/// Sum of a[i] * b[i].
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let (ac, bc) = (a.chunks_exact(LANES), b.chunks_exact(LANES));
+    let rest: f64 = ac.remainder().iter().zip(bc.remainder()).map(|(x, y)| x * y).sum();
+    let mut lane = [0.0f64; LANES];
+    for (x, y) in ac.zip(bc) {
+        for i in 0..LANES {
+            lane[i] += x[i] * y[i];
+        }
+    }
+    lane.iter().sum::<f64>() + rest
+}
+
+/// The sums (a, b, a a, b b, a b) of two runs of equal length, added to `out`.
+fn add_sums(a: &[f64], b: &[f64], out: &mut [[f64; LANES]; 5]) {
+    let (ac, bc) = (a.chunks_exact(LANES), b.chunks_exact(LANES));
+    for (&u, &v) in ac.remainder().iter().zip(bc.remainder()) {
+        out[0][0] += u;
+        out[1][0] += v;
+        out[2][0] += u * u;
+        out[3][0] += v * v;
+        out[4][0] += u * v;
+    }
+    for (x, y) in ac.zip(bc) {
+        for i in 0..LANES {
+            let (u, v) = (x[i], y[i]);
+            out[0][i] += u;
+            out[1][i] += v;
+            out[2][i] += u * u;
+            out[3][i] += v * v;
+            out[4][i] += u * v;
+        }
+    }
+}
+
+/// Every second pixel of a `side` wide square, starting at (x, y), packed row by row.
+fn every_second(d: &[f64], side: usize, x: usize, y: usize) -> Vec<f64> {
+    (y..side).step_by(2).flat_map(|j| d[j * side + x..(j + 1) * side].iter().step_by(2).copied()).collect()
 }
 
 pub struct Match {
@@ -198,38 +270,31 @@ pub fn match_block(t: &[f64], img: &[f64], tt: usize, r: usize) -> Option<Match>
         i[y1 * s + x1] - if y > 1 { i[(y - 2) * s + x1] } else { 0.0 } - if x > 1 { i[y1 * s + x - 2] } else { 0.0 }
             + if x > 1 && y > 1 { i[(y - 2) * s + x - 2] } else { 0.0 }
     };
-    let (mut n2, mut ta, mut taa) = (0.0f64, 0.0f64, 0.0f64);
-    for j in (0..tt).step_by(2) {
-        for x in (0..tt).step_by(2) {
-            let v = t[j * tt + x];
-            n2 += 1.0;
-            ta += v;
-            taa += v * v;
-        }
-    }
+    // the quick pass reads every second pixel: pack those next to each other, the block once and the
+    // image once for each of the four (odd / even) starting places
+    let half = tt / 2;
+    let small = every_second(t, tt, 0, 0);
+    let planes: [Vec<f64>; 4] = std::array::from_fn(|i| every_second(img, s, i & 1, i >> 1));
+    let across = s / 2;
+    let n2 = small.len() as f64;
+    let ta: f64 = small.iter().sum();
+    let taa = dot(&small, &small);
     let quick = |ox: usize, oy: usize| {
+        let plane = &planes[(oy & 1) * 2 + (ox & 1)];
         let mut sab = 0.0;
-        for j in (0..tt).step_by(2) {
-            let (i, k) = (j * tt, (j + oy) * s + ox);
-            for x in (0..tt).step_by(2) {
-                sab += t[i + x] * img[k + x];
-            }
+        for (j, row) in small.chunks_exact(half).enumerate() {
+            let k = (oy / 2 + j) * across + ox / 2;
+            sab += dot(row, &plane[k..k + half]);
         }
         corr(n2, ta, boxsum(&i1[..], ox, oy), taa, boxsum(&i2[..], ox, oy), sab)
     };
     let score = |ox: usize, oy: usize| {
-        let (mut sa, mut sb, mut saa, mut sbb, mut sab) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        for j in 0..tt {
-            let (i, k) = (j * tt, (j + oy) * s + ox);
-            for x in 0..tt {
-                let (u, v) = (t[i + x], img[k + x]);
-                sa += u;
-                sb += v;
-                saa += u * u;
-                sbb += v * v;
-                sab += u * v;
-            }
+        let mut sums = [[0.0f64; LANES]; 5];
+        for (j, row) in t.chunks_exact(tt).enumerate() {
+            let k = (j + oy) * s + ox;
+            add_sums(row, &img[k..k + tt], &mut sums);
         }
+        let [sa, sb, saa, sbb, sab] = sums.map(|lanes| lanes.iter().sum::<f64>());
         corr((tt * tt) as f64, sa, sb, saa, sbb, sab)
     };
     let (mut bx, mut by, mut best) = (0usize, 0usize, -2.0f64);
