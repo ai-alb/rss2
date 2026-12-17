@@ -3,6 +3,7 @@
 //! touches a scan's pixels or crop. No html twin.
 
 mod content;
+mod sheet;
 mod tilt;
 
 use std::collections::HashMap;
@@ -26,6 +27,8 @@ struct Picture {
     luma: Vec<u8>,
     /// True where a scan lies.
     cover: Vec<bool>,
+    /// True where only the part of a scan beyond its paper edge lies (empty unless asked for).
+    cut: Vec<bool>,
     /// Picture pixels per sheet pixel.
     k: f64,
     bounds: Bounds,
@@ -45,7 +48,8 @@ fn bounds(pieces: &[Piece]) -> Option<Bounds> {
 
 /// Draws the pieces from their previews. Where they overlap, the piece whose pixel lies deepest inside
 /// its own edges wins, as in the export's blend.
-fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Option<Picture> {
+/// With `trim`, what lies beyond a scan's paper edge (`sheet`) does not count as scan.
+fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>, trim: bool) -> Option<Picture> {
     let b = bounds(pieces)?;
     let long = b.w().max(b.h());
     if !(long.is_finite() && long >= 1.0) {
@@ -55,12 +59,21 @@ fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Option<Picture
     let (w, h) = ((b.w() * k).ceil() as usize, (b.h() * k).ceil() as usize);
     let shown: Vec<(&Piece, &Arc<Scan>, (f64, f64))> =
         pieces.iter().filter(|p| p.visible).filter_map(|p| Some((p, images.get(&p.id)?, p.rot.to_radians().sin_cos()))).collect();
+    let edges: Vec<Option<sheet::Edges>> = crate::par::map(shown.len(), |i| {
+        let pic = &shown[i].1.preview;
+        let (pw, ph) = (pic.w as usize, pic.h as usize);
+        (trim && pic.rgba.len() >= pw * ph * 4).then(|| {
+            let grey: Vec<u8> = pic.rgba.chunks_exact(4).map(|p| ((u32::from(p[0]) * 77 + u32::from(p[1]) * 150 + u32::from(p[2]) * 29) >> 8) as u8).collect();
+            sheet::find(&grey, pw, ph)
+        })
+    });
     let rows = crate::par::map(h, |row| {
         let mut luma = vec![255u8; w];
         let mut cover = vec![false; w];
+        let mut cut = vec![false; w];
         let mut depth = vec![-1.0f64; w];
         let sy = b.min_y + (row as f64 + 0.5) / k;
-        for &(p, scan, (s, c)) in &shown {
+        for (&(p, scan, (s, c)), edge) in shown.iter().zip(&edges) {
             let pic = &scan.preview;
             let (pw, ph) = (pic.w as usize, pic.h as usize);
             if pw == 0 || ph == 0 || pic.rgba.len() < pw * ph * 4 {
@@ -79,10 +92,14 @@ fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Option<Picture
                 if d <= depth[x] {
                     continue;
                 }
-                depth[x] = d;
-                cover[x] = true;
                 let fx = ((u + f64::from(p.crop.l)) * kx - 0.5).clamp(0.0, (pw - 1) as f64);
                 let fy = ((v + f64::from(p.crop.t)) * ky - 0.5).clamp(0.0, (ph - 1) as f64);
+                if edge.as_ref().is_some_and(|e| e.outside(fx, fy)) {
+                    cut[x] = true;
+                    continue;
+                }
+                depth[x] = d;
+                cover[x] = true;
                 let (x0, y0) = (fx as usize, fy as usize);
                 let (x1, y1) = ((x0 + 1).min(pw - 1), (y0 + 1).min(ph - 1));
                 let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
@@ -96,21 +113,26 @@ fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Option<Picture
                 luma[x] = (top + (bottom - top) * ty + 0.5) as u8;
             }
         }
-        (luma, cover)
+        for (out, &covered) in cut.iter_mut().zip(&cover) {
+            *out &= !covered;
+        }
+        (luma, cover, cut)
     });
     let mut luma = Vec::with_capacity(w * h);
     let mut cover = Vec::with_capacity(w * h);
-    for (l, c) in rows {
+    let mut cut = Vec::with_capacity(w * h);
+    for (l, c, x) in rows {
         luma.extend(l);
         cover.extend(c);
+        cut.extend(x);
     }
-    Some(Picture { w, h, luma, cover, k, bounds: b })
+    Some(Picture { w, h, luma, cover, cut, k, bounds: b })
 }
 
 /// The turn (degrees, clockwise) that puts the stitched picture upright. `Ok(None)`: it is straight
 /// already. `Err`: it has no lines to go by.
 pub fn upright(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<Option<f64>, &'static str> {
-    let p = picture(pieces, images).ok_or("there is nothing to straighten")?;
+    let p = picture(pieces, images, false).ok_or("there is nothing to straighten")?;
     let tilt = tilt::find(&p.luma, &p.cover, p.w, p.h).ok_or("no clear lines to straighten by")?;
     Ok((tilt.abs() >= STRAIGHT).then_some(-tilt))
 }
@@ -131,11 +153,12 @@ pub fn turn(pieces: &mut [Piece], degrees: f64) {
 }
 
 /// Canvas margins that leave the same border on all four sides of the writing, and that border in
-/// sheet pixels. The border is the narrowest paper margin there is now, so only blank paper is cut; it
+/// sheet pixels. The border is the narrowest paper margin there is now (paper ends at a scan's edge line
+/// where one is found), so only blank paper and bed are cut; it
 /// is never below `LEAST_BORDER`, the canvas grows with white where the paper is shorter.
 pub fn even_borders(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<(Frame, i32), &'static str> {
-    let p = picture(pieces, images).ok_or("there is nothing to measure")?;
-    let found = content::find(&p.luma, &p.cover, p.w, p.h).ok_or("no writing found to measure the borders from")?;
+    let p = picture(pieces, images, true).ok_or("there is nothing to measure")?;
+    let found = content::find(&p.luma, &p.cover, &p.cut, p.w, p.h).ok_or("no writing found to measure the borders from")?;
     let [l, t, r, b] = found.area.map(|v| v as f64 / p.k);
     let narrowest = found.paper.iter().copied().min().unwrap_or(0) as f64 / p.k;
     let border = narrowest.max((r - l).max(b - t) * LEAST_BORDER).round();

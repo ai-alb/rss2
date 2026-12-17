@@ -5,7 +5,7 @@ use super::{ink, inner};
 pub struct Content {
     /// Box round the writing: left, top, right, bottom, in picture pixels (right and bottom excluded).
     pub area: [usize; 4],
-    /// Paper between the box and the end of the scans on each side, same order.
+    /// Paper between the box and the end of the paper on each side, same order.
     pub paper: [usize; 4],
 }
 
@@ -53,16 +53,22 @@ fn join(area: &mut Option<[usize; 4]>, b: [usize; 4]) {
     });
 }
 
-fn median(mut v: Vec<usize>) -> usize {
-    if v.is_empty() {
+/// The paper on one side from its runs. Mostly ended by an edge line: nearly the shortest run, so the
+/// straight canvas edge stays inside a tilted or wavy line. Else the middle one.
+fn side(runs: Vec<(usize, bool)>) -> usize {
+    let n = runs.len();
+    if n == 0 {
         return 0;
     }
-    v.sort_unstable();
-    v[v.len() / 2]
+    let lined = runs.iter().filter(|r| r.1).count() * 2 > n;
+    let mut lengths: Vec<usize> = runs.iter().map(|r| r.0).collect();
+    lengths.sort_unstable();
+    lengths[if lined { n / 50 } else { n / 2 }]
 }
 
 /// None when nothing on the picture looks like writing.
-pub fn find(luma: &[u8], cover: &[bool], w: usize, h: usize) -> Option<Content> {
+/// `cut`: true where `cover` is false because a paper edge line was found there.
+pub fn find(luma: &[u8], cover: &[bool], cut: &[bool], w: usize, h: usize) -> Option<Content> {
     if w < 64 || h < 64 {
         return None;
     }
@@ -101,10 +107,17 @@ pub fn find(luma: &[u8], cover: &[bool], w: usize, h: usize) -> Option<Content> 
     }
     let area = all?;
     let [l, t, r, b] = area;
-    let run = |from: usize, step: &dyn Fn(usize) -> Option<usize>| (1..).take_while(|&d| step(d).is_some_and(|k| cover[k])).count() + from;
-    let left = median((t..b).map(|y| run(0, &|d| l.checked_sub(d).map(|x| y * w + x))).collect());
-    let right = median((t..b).map(|y| run(0, &|d| (r - 1 + d < w).then(|| y * w + r - 1 + d))).collect());
-    let top = median((l..r).map(|x| run(0, &|d| t.checked_sub(d).map(|y| y * w + x))).collect());
-    let bottom = median((l..r).map(|x| run(0, &|d| (b - 1 + d < h).then(|| (b - 1 + d) * w + x))).collect());
+    // paper from the box outwards, and whether it ended at an edge line
+    let run = |step: &dyn Fn(usize) -> Option<usize>| {
+        let mut d = 0;
+        while step(d + 1).is_some_and(|k| cover[k]) {
+            d += 1;
+        }
+        (d, step(d + 1).is_some_and(|k| cut[k]))
+    };
+    let left = side((t..b).map(|y| run(&|d| l.checked_sub(d).map(|x| y * w + x))).collect());
+    let right = side((t..b).map(|y| run(&|d| (r - 1 + d < w).then(|| y * w + r - 1 + d))).collect());
+    let top = side((l..r).map(|x| run(&|d| t.checked_sub(d).map(|y| y * w + x))).collect());
+    let bottom = side((l..r).map(|x| run(&|d| (b - 1 + d < h).then(|| (b - 1 + d) * w + x))).collect());
     Some(Content { area, paper: [left, top, right, bottom] })
 }
