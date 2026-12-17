@@ -85,7 +85,36 @@ impl Frame {
     }
 }
 
+/// Where a piece lay when a turn with the mouse began.
+#[derive(Clone, Copy)]
+pub struct Held {
+    id: u32,
+    x: f64,
+    y: f64,
+    rot: f64,
+}
+
 impl Sheet {
+    /// The poses of the visible pieces.
+    pub fn held(&self) -> Vec<Held> {
+        self.pieces.iter().filter(|p| p.visible).map(|p| Held { id: p.id, x: p.x, y: p.y, rot: p.rot }).collect()
+    }
+
+    /// Puts the held pieces `degrees` (clockwise) from where they lay, about `centre`. Always counted
+    /// from the held poses, so a long drag adds up no error. The caller takes the undo step.
+    pub fn turn_held(&mut self, held: &[Held], centre: (f64, f64), degrees: f64) {
+        let ((cx, cy), (s, c)) = (centre, degrees.to_radians().sin_cos());
+        for h in held {
+            if let Some(p) = self.piece_mut(h.id) {
+                let (dx, dy) = (h.x - cx, h.y - cy);
+                p.x = cx + c * dx - s * dy;
+                p.y = cy + s * dx + c * dy;
+                p.rot = h.rot + degrees;
+                p.warn = false;
+            }
+        }
+    }
+
     /// The output canvas: the box round the visible pieces with the frame on.
     pub fn canvas(&self) -> Option<Bounds> {
         self.bounds().map(|b| self.frame.apply(b))

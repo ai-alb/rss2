@@ -2,6 +2,7 @@
 //! The picture is cut into bands of rows that worker threads fill.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -291,10 +292,15 @@ impl Scene<'_> {
             let bands: Vec<(usize, &mut [u8])> = out.chunks_mut(w * 3 * rows).enumerate().map(|(i, c)| (i * rows, c)).collect();
             let queue = Mutex::new(bands.into_iter());
             let done = AtomicUsize::new(0);
-            let live = AtomicUsize::new(workers);
+            // no message is ever sent: the channel closes when the last worker drops its end
+            let (alive, finished) = mpsc::channel::<()>();
             thread::scope(|scope| {
+                let (queue, done) = (&queue, &done);
                 for _ in 0..workers {
-                    scope.spawn(|| {
+                    let alive = alive.clone();
+                    scope.spawn(move || {
+                        // held until the thread ends
+                        let _alive = alive;
                         loop {
                             if cancel.load(Ordering::Relaxed) {
                                 break;
@@ -310,12 +316,14 @@ impl Scene<'_> {
                             self.band(y0, y1, band);
                             done.fetch_add(y1 - y0, Ordering::Relaxed);
                         }
-                        live.fetch_sub(1, Ordering::Relaxed);
                     });
                 }
-                while live.load(Ordering::Relaxed) > 0 {
+                drop(alive);
+                loop {
                     progress(done.load(Ordering::Relaxed), h);
-                    thread::sleep(Duration::from_millis(100));
+                    if let Err(RecvTimeoutError::Disconnected) = finished.recv_timeout(Duration::from_millis(100)) {
+                        break;
+                    }
                 }
             });
         }

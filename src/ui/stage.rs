@@ -56,6 +56,11 @@ fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
     if canvas.framing {
         text.push_str(" \u{b7} drag the edges to crop, Esc when done");
     }
+    if let Some(degrees) = canvas.turned() {
+        text.push_str(&format!(" \u{b7} turned {degrees:.2}\u{b0}"));
+    } else if canvas.turning {
+        text.push_str(" \u{b7} drag to turn, Esc when done");
+    }
     if canvas.mode == Mode::Final {
         if canvas.cropping || canvas.framing {
             text.push_str(" \u{b7} final look is off while cropping");

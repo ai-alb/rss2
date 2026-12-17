@@ -4,5 +4,6 @@
 #![allow(dead_code)]
 
 pub mod decode;
+mod dpi;
 mod orient;
 pub mod thumb;

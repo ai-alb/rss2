@@ -21,6 +21,9 @@ pub enum Seam {
     Top,
 }
 
+/// The DPI field while no scan states a resolution (html default).
+const DPI: f64 = 300.0;
+
 /// The Export card (html 298-332). Defaults as in the html markup.
 #[derive(Clone)]
 pub struct Settings {
@@ -34,6 +37,8 @@ pub struct Settings {
     pub blend_px: f64,
     /// Resolution written into the file.
     pub dpi: f64,
+    /// The DPI field was set by hand: scans no longer change it.
+    pub dpi_typed: bool,
     pub max_mb: f64,
     /// Even out the paper tone of each piece (html `#lvl`).
     pub level: bool,
@@ -53,6 +58,13 @@ impl Settings {
         self.format != Format::Jpeg && !self.gray
     }
 
+    /// Fills the DPI field from the scans (`None`: they state none), unless it was set by hand.
+    pub fn take_dpi(&mut self, scan: Option<f64>) {
+        if !self.dpi_typed {
+            self.dpi = scan.unwrap_or(DPI);
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             scale: 1.0,
@@ -61,7 +73,8 @@ impl Settings {
             name: "stitched-plan".to_string(),
             seam: Seam::Blend,
             blend_px: 40.0,
-            dpi: 300.0,
+            dpi: DPI,
+            dpi_typed: false,
             max_mb: 10.0,
             level: true,
             level_pct: 5.0,

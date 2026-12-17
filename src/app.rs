@@ -6,12 +6,11 @@ use std::time::Duration;
 
 use eframe::egui;
 
-use crate::align::job::{self as align_job, Aligner};
+use crate::align::job::Aligner;
 use crate::export::job::{self, Exporter};
 use crate::export::plan::Plan;
 use crate::io::decode::Scan;
-use crate::load::{self, Event, Loader, Target};
-use crate::model::grid::MAX_SCANS;
+use crate::load::Loader;
 use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
 use crate::ui::piece::PieceAction;
@@ -40,7 +39,9 @@ pub struct App {
     help_open: bool,
 }
 
+mod align;
 mod auto;
+mod scans;
 
 use auto::Auto;
 
@@ -69,107 +70,6 @@ impl App {
 
     fn say(&mut self, text: impl Into<String>, tone: Tone) {
         self.status = Status { text: text.into(), tone };
-    }
-
-    /// Starts a load into `cell`, or into the free cells when `None`. `paths` are dropped files;
-    /// `None` opens the file dialog.
-    fn start(&mut self, ctx: &egui::Context, cell: Option<(usize, usize)>, paths: Option<Vec<PathBuf>>) {
-        if self.aligner.busy() {
-            self.say("Wait for the alignment to finish, or cancel it.", Tone::Plain);
-            return;
-        }
-        if self.loader.busy() {
-            self.say("Still loading the previous scans...", Tone::Plain);
-            return;
-        }
-        let room = self.sheet.room();
-        // replacing a piece needs no room
-        let replacing = cell.is_some_and(|(row, col)| self.sheet.at_cell(row, col).is_some());
-        if room == 0 && !replacing {
-            self.say(format!("The sheet already holds {MAX_SCANS} scans. Remove some first."), Tone::Bad);
-            return;
-        }
-        let target = cell.map_or(Target::Many(room), |(row, col)| Target::Cell(row, col));
-        match paths {
-            Some(paths) => self.loader.load(ctx, target, paths),
-            None => self.loader.pick(ctx, target),
-        }
-    }
-
-    /// Files dropped on the window. One file on an empty grid cell goes into that cell, everything
-    /// else fills the free cells (html 596 and 1067-1073).
-    fn dropped(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
-        let cell = cursor::position(ctx).and_then(|p| self.sidebar.cell_at(p));
-        if let Some((row, col)) = cell {
-            let scans: Vec<PathBuf> = paths.iter().filter(|p| load::is_scan(p)).cloned().collect();
-            if scans.len() == 1 && self.sheet.at_cell(row, col).is_none() {
-                self.start(ctx, Some((row, col)), Some(scans));
-                return;
-            }
-        }
-        self.start(ctx, None, Some(paths));
-    }
-
-    fn handle(&mut self, ctx: &egui::Context, event: Event) {
-        match event {
-            Event::Working(text) => self.say(text, Tone::Plain),
-            Event::Scan(name, scan) => self.pending.push((name, scan)),
-            Event::Done { target, skipped, problems } => {
-                let scans = std::mem::take(&mut self.pending);
-                // the dialog was closed with nothing picked: sheet and status line stay as they are
-                if scans.is_empty() && skipped == 0 && problems.is_empty() {
-                    return;
-                }
-                match target {
-                    Target::Many(_) => {
-                        let loaded = !scans.is_empty();
-                        self.added_many(scans, skipped, problems);
-                        // html 562: scans that were added are arranged and aligned at once
-                        if loaded && self.sheet.pieces.len() > 1 && self.sidebar.align.auto_load {
-                            let problems = (self.status.tone == Tone::Bad).then(|| self.status.text.clone());
-                            self.auto_fix(ctx, true);
-                            if let Some(auto) = &mut self.auto {
-                                auto.load_problems = problems;
-                            }
-                        }
-                    }
-                    Target::Cell(row, col) => self.added_one(scans, row, col, problems),
-                }
-            }
-        }
-    }
-
-    fn added_many(&mut self, scans: Vec<(String, Scan)>, skipped: usize, problems: Vec<String>) {
-        let loaded = scans.len();
-        let mut parts: Vec<String> = Vec::new();
-        if loaded > 0 {
-            parts.push(format!("Loaded {loaded} scan(s)."));
-        }
-        if skipped > 0 {
-            parts.push(format!("{skipped} skipped (max {MAX_SCANS} scans)."));
-        }
-        parts.extend(scans.iter().flat_map(|(_, scan)| scan.notes.iter().cloned()));
-        let bad = problems.len();
-        parts.extend(problems);
-        let first = self.sheet.pieces.is_empty();
-        self.sheet.add_many(scans);
-        self.canvas.fit_wanted |= first && !self.sheet.pieces.is_empty();
-        let tone = if skipped > 0 || bad > 0 { Tone::Bad } else { Tone::Ok };
-        self.say(parts.join(" "), tone);
-    }
-
-    fn added_one(&mut self, mut scans: Vec<(String, Scan)>, row: usize, col: usize, problems: Vec<String>) {
-        let Some((name, scan)) = scans.pop() else {
-            self.say(problems.join(" "), Tone::Bad);
-            return;
-        };
-        let mut parts = vec![format!("Loaded {name}.")];
-        parts.extend(scan.notes.iter().cloned());
-        let first = self.sheet.pieces.is_empty();
-        if self.sheet.add_at(name, scan, row, col) {
-            self.canvas.fit_wanted |= first;
-            self.say(parts.join(" "), Tone::Ok);
-        }
     }
 
     fn undo(&mut self) {
@@ -258,120 +158,6 @@ impl App {
         self.exporter.start(ctx, pieces, plan, settings, folder, as_pdf);
     }
 
-    /// Starts "Align all" (`all`) or "Align selected" on a worker thread (html 1763-1790).
-    fn align(&mut self, ctx: &egui::Context, all: bool) {
-        if self.aligner.busy() {
-            return;
-        }
-        if self.loader.busy() {
-            self.say("Still loading the previous scans...", Tone::Plain);
-            return;
-        }
-        if self.exporter.busy() {
-            self.say("Wait for the export to finish.", Tone::Plain);
-            return;
-        }
-        let task = if all {
-            let mut pieces: Vec<Piece> = self.sheet.pieces.iter().filter(|p| p.visible).cloned().collect();
-            pieces.sort_by_key(|p| (p.row, p.col));
-            if pieces.len() < 2 {
-                self.say("Load at least two pieces.", Tone::Bad);
-                return;
-            }
-            align_job::Task::All(pieces)
-        } else {
-            let Some(piece) = self.sheet.selected().cloned() else {
-                self.say("Select a piece first.", Tone::Bad);
-                return;
-            };
-            let others: Vec<Piece> = self.sheet.pieces.iter().filter(|p| p.visible && p.id != piece.id).cloned().collect();
-            if others.is_empty() {
-                self.say("Load at least one other piece to align against.", Tone::Bad);
-                return;
-            }
-            align_job::Task::One(Box::new(piece), others)
-        };
-        self.canvas.end_modes();
-        self.sheet.remember(if all { "align all" } else { "align selected" });
-        self.failures.clear();
-        self.auto = None;
-        self.say("Aligning\u{2026}", Tone::Plain);
-        self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
-    }
-
-    fn aligned(&mut self, event: align_job::Event) {
-        match event {
-            align_job::Event::Working(text) => {
-                self.aligner.doing = text.clone();
-                self.say(text, Tone::Plain);
-            }
-            align_job::Event::Placed { id, x, y, rot, score, warn } => {
-                if let Some(p) = self.sheet.piece_mut(id) {
-                    (p.x, p.y, p.rot) = (x, y, rot);
-                    p.score = score;
-                    p.warn = warn;
-                }
-            }
-            align_job::Event::Arranged { pieces, rows, cols, guess } => {
-                for new in pieces {
-                    if let Some(p) = self.sheet.piece_mut(new.id) {
-                        *p = new;
-                    }
-                }
-                (self.sheet.rows, self.sheet.cols) = (rows, cols);
-                if let Some(auto) = &mut self.auto {
-                    auto.guess = guess;
-                }
-            }
-            align_job::Event::Settled { pieces, turned, notes } => {
-                if let Some(auto) = &mut self.auto {
-                    auto.notes = notes;
-                }
-                for new in pieces {
-                    if let Some(p) = self.sheet.piece_mut(new.id) {
-                        *p = new;
-                    }
-                }
-                self.sheet.turned = turned;
-            }
-            align_job::Event::Reshaped { id, scan } => {
-                if let Some(slot) = self.sheet.images.get_mut(&id) {
-                    *slot = scan;
-                }
-            }
-            align_job::Event::Failed(why) => self.failures.push(why),
-            // kept by the aligner itself (`Aligner::poll`)
-            align_job::Event::Searched { .. } => {}
-            align_job::Event::Done { cancelled, fit } => {
-                self.canvas.fit_wanted |= fit;
-                let auto = self.auto.take();
-                if auto.as_ref().is_some_and(|a| a.all) {
-                    // the same turn, written as 0..360
-                    for p in self.sheet.pieces.iter_mut().filter(|p| p.visible) {
-                        p.rot = p.rot.rem_euclid(360.0);
-                    }
-                }
-                if cancelled {
-                    self.say("Cancelled.", Tone::Plain);
-                } else if let Some(auto) = auto {
-                    self.auto_done(auto);
-                } else if self.sheet.pieces.iter().any(|p| p.visible && p.warn) {
-                    let mut text = "Weak match: check the seam".to_string();
-                    for why in &self.failures {
-                        text.push_str(". ");
-                        text.push_str(why.trim_end_matches('.'));
-                    }
-                    self.say(text, Tone::Bad);
-                } else if !self.failures.is_empty() {
-                    let text = format!("Alignment done. {}", self.failures.join(" "));
-                    self.say(text, Tone::Bad);
-                } else {
-                    self.say("Alignment done.", Tone::Ok);
-                }
-            }
-        }
-    }
-
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
             Action::Export => self.export(ctx, false),
@@ -392,6 +178,7 @@ impl App {
             Action::Straighten => self.straighten(),
             Action::Borders(way) => self.sheet.step_borders(way),
             Action::FrameMode => self.canvas.set_framing(!self.canvas.framing),
+            Action::TurnMode => self.canvas.set_turning(!self.canvas.turning),
             Action::Grid(on) => self.canvas.grid = on,
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
@@ -490,7 +277,7 @@ impl eframe::App for App {
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let aligning = self.aligner.busy().then_some(self.aligner.doing.as_str());
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, grid: self.canvas.grid, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let free = !self.confirming && !self.aligner.busy();
         let busy = self.aligner.busy() || self.loader.busy() || self.exporter.busy();
@@ -511,6 +298,7 @@ impl eframe::App for App {
                 if yes {
                     self.sheet.clear();
                     self.canvas.end_modes();
+                    self.sidebar.export.take_dpi(None);
                     self.say(format!("Removed {count} scan(s)."), Tone::Ok);
                 }
             }

@@ -40,6 +40,8 @@ pub struct Look<'a> {
     pub cropping: bool,
     /// Cropping the whole image with the mouse is on.
     pub framing: bool,
+    /// Turning the whole image with the mouse is on.
+    pub turning: bool,
     /// The gridlines over the canvas are on.
     pub grid: bool,
     /// Where files are being dragged over the window.
@@ -82,6 +84,8 @@ pub enum Action {
     Borders(i32),
     /// Start or end cropping the whole image with the mouse.
     FrameMode,
+    /// Start or end turning the whole image with the mouse.
+    TurnMode,
     /// Show or hide the gridlines.
     Grid(bool),
 }

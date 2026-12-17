@@ -9,6 +9,7 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_jpeg::JpegDecoder;
 
+use super::dpi;
 use super::orient;
 use super::thumb::{self, Thumb};
 
@@ -22,6 +23,8 @@ pub struct Scan {
     /// 1 = grey, 3 = RGB. One byte per channel, rows top to bottom.
     pub channels: u8,
     pub data: Vec<u8>,
+    /// Dots per inch the file states, if it can be a scan resolution.
+    pub dpi: Option<f64>,
     /// Small preview for the grid map.
     pub thumb: Thumb,
     /// Preview for the canvas, 2048 pixels on the long side at most.
@@ -58,6 +61,7 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let mut notes = Vec::new();
+    let dpi;
     {
         let info = reader.info();
         if info.width == 0 || info.height == 0 {
@@ -69,6 +73,7 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
         if info.srgb.is_none() && info.icc_profile.as_deref().is_some_and(|p| !is_srgb(p)) {
             notes.push(profile_note(name));
         }
+        dpi = info.pixel_dims.filter(|d| d.unit == png::Unit::Meter).and_then(|d| dpi::from_per_metre(d.xppu));
     }
     let size = reader.output_buffer_size().filter(|&n| n <= MAX_BYTES).ok_or("The picture is too large.")?;
     let mut buf = vec![0u8; size];
@@ -77,7 +82,7 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let (data, channels) = to_8bit(buf, frame.color_type, frame.bit_depth, px)?;
     let thumb = thumb::make(frame.width, frame.height, channels, &data);
     let preview = thumb::preview(frame.width, frame.height, channels, &data);
-    Ok(Scan { w: frame.width, h: frame.height, channels, data, thumb, preview, notes, folder: None })
+    Ok(Scan { w: frame.width, h: frame.height, channels, data, dpi, thumb, preview, notes, folder: None })
 }
 
 /// 16 bit to 8 bit with rounding, alpha laid over white. Returns the pixels and their channel count.
@@ -139,6 +144,7 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
         _ => return Err("CMYK JPEG is not supported.".to_string()),
     };
     let orientation = head.exif().map_or(1, |e| orient::read(e));
+    let dpi = dpi::jpeg(bytes, head.exif().map(Vec::as_slice));
     let mut notes = Vec::new();
     if head.icc_profile().is_some_and(|p| !is_srgb(&p)) {
         notes.push(profile_note(name));
@@ -154,7 +160,7 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let (data, w, h) = orient::apply(data, usize::from(info.width), usize::from(info.height), channels, orientation);
     let thumb = thumb::make(w as u32, h as u32, channels as u8, &data);
     let preview = thumb::preview(w as u32, h as u32, channels as u8, &data);
-    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, thumb, preview, notes, folder: None })
+    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, dpi, thumb, preview, notes, folder: None })
 }
 
 /// Hypothesis, not proven: an sRGB profile names itself "sRGB" in its description.

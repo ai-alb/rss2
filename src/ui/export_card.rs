@@ -47,12 +47,12 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
                 s.blend_px = v.clamp(0.0, 400.0);
             }
             if let Some(v) = number(ui, two[1], s.dpi, 0, 1.0) {
-                s.dpi = v.clamp(30.0, 2400.0);
+                type_dpi(s, v);
             }
         } else {
             let one = labelled(ui, &["Scan DPI (metadata)"]);
             if let Some(v) = number(ui, one[0], s.dpi, 0, 1.0) {
-                s.dpi = v.clamp(30.0, 2400.0);
+                type_dpi(s, v);
             }
         }
         if s.clean_applies() && s.clean {
@@ -68,6 +68,13 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
             }
         }
     });
+}
+
+/// A value typed into the DPI field stays, whatever the next scans state.
+fn type_dpi(s: &mut Settings, v: f64) {
+    let v = v.clamp(30.0, 2400.0);
+    s.dpi_typed |= v != s.dpi;
+    s.dpi = v;
 }
 
 /// The fixed foot of the sidebar (html `#sideFoot` 334-339): size line, Download, Download as PDF.

@@ -51,6 +51,11 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look, angle: &mut f64, 
     if super::check::checkbox(ui, &mut grid, "Gridlines").on_hover_text("Level and plumb lines over the canvas, to judge whether the image is upright.").changed() {
         *action = Some(Action::Grid(grid));
     }
+    let mouse = columns(ui, 1);
+    let text = if look.turning { "Done turning" } else { "Turn with mouse" };
+    if button(ui, mouse[0], Some(glyph::Glyph::RotR), text, look.turning, "Drag on the canvas to turn the whole stitched image. Esc or Enter finishes.") {
+        *action = Some(Action::TurnMode);
+    }
     let one = labelled(ui, &["Turn angle (\u{b0})"]);
     if let Some(v) = number_with(ui, one[0], *angle, 2, 0.05, Wheel::Step(0.05)) {
         *angle = v.clamp(0.01, 45.0);

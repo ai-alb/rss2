@@ -22,12 +22,12 @@ fn parse(d: &[u8]) -> Option<u8> {
     None
 }
 
-fn u16_at(d: &[u8], at: usize, big: bool) -> Option<u16> {
+pub(super) fn u16_at(d: &[u8], at: usize, big: bool) -> Option<u16> {
     let b: [u8; 2] = d.get(at..at.checked_add(2)?)?.try_into().ok()?;
     Some(if big { u16::from_be_bytes(b) } else { u16::from_le_bytes(b) })
 }
 
-fn u32_at(d: &[u8], at: usize, big: bool) -> Option<u32> {
+pub(super) fn u32_at(d: &[u8], at: usize, big: bool) -> Option<u32> {
     let b: [u8; 4] = d.get(at..at.checked_add(4)?)?.try_into().ok()?;
     Some(if big { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) })
 }
