@@ -1,7 +1,11 @@
 //! The smooth correction field of a seam (html `pxField` 4344-4394, `pxCompose` 4395-4405). A coarse mesh
 //! of displacements, bilinear in between, that bends the later scan where moving and turning is not enough.
 
+use std::sync::Mutex;
+use std::thread;
+
 use super::measure::Hit;
+use super::warp::threads;
 use super::PX;
 
 /// Mesh spacing, px.
@@ -74,68 +78,84 @@ pub fn fit(w: u32, h: u32, ms: &[Hit]) -> Field {
         by0 = by0.min(m.y);
         by1 = by1.max(m.y);
     }
-    let mut near: Vec<(usize, f64)> = Vec::new();
-    for j in 0..ny {
-        for i in 0..nx {
-            let (x, y) = ((i * G) as f64, (j * G) as f64);
-            let (ex, ey) = ((bx0 - x).max(0.0).max(x - bx1), (by0 - y).max(0.0).max(y - by1));
-            if ex * ex + ey * ey > d_cut * d_cut {
-                continue;
-            }
-            let dmin = ms.iter().fold(1e18f64, |d, m| d.min((m.x - x).powi(2) + (m.y - y).powi(2))).sqrt();
-            let k = (-((dmin - full).max(0.0) / fade).powi(2)).exp();
-            if k < 0.01 {
-                continue;
-            }
-            let d2 = dmin * dmin;
-            let (mut s, mut sx, mut sy, mut gx, mut gy) = (0.0, 0.0, 0.0, 0.0, 0.0);
-            let (mut gxx, mut gxy, mut gyy, mut txx, mut txy, mut tyx, mut tyy) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-            let mut wmax = 0.0f64;
-            near.clear();
-            for (q, m) in ms.iter().enumerate() {
-                let (u, v) = (m.x - x, m.y - y);
-                // weight relative to the nearest check point: below 2e-9 of its weight is left out
-                let e = u * u + v * v - d2;
-                if e > cut_e {
-                    continue;
-                }
-                let w = m.w * (-e / s2).exp();
-                near.push((q, w));
-                wmax = wmax.max(w);
-                s += w;
-                sx += w * m.dx;
-                sy += w * m.dy;
-                gx += w * u;
-                gy += w * v;
-                gxx += w * u * u;
-                gxy += w * u * v;
-                gyy += w * v * v;
-                txx += w * u * m.dx;
-                txy += w * v * m.dx;
-                tyx += w * u * m.dy;
-                tyy += w * v * m.dy;
-            }
-            let (mut vx, mut vy) = (sx / s, sy / s);
-            let lam = 0.02 * s * sig * sig;
-            let mat = [[s, gx, gy], [gx, gxx + lam, gxy], [gy, gxy, gyy + lam]];
-            if let (Some(cx), Some(cy)) = (solve(&mat, [sx, txx, txy]), solve(&mat, [sy, tyx, tyy])) {
-                // the plane's value at the node, never beyond what the nearby measurements span
-                let thr = 0.1 * wmax;
-                let (mut lx, mut hx, mut ly, mut hy) = (1e9f64, -1e9f64, 1e9f64, -1e9f64);
-                for &(q, w) in &near {
-                    if w >= thr {
-                        lx = lx.min(ms[q].dx);
-                        hx = hx.max(ms[q].dx);
-                        ly = ly.min(ms[q].dy);
-                        hy = hy.max(ms[q].dy);
-                    }
-                }
-                vx = hx.min(lx.max(cx[0]));
-                vy = hy.min(ly.max(cy[0]));
-            }
-            f.fx[j * nx + i] = (k * vx) as f32;
-            f.fy[j * nx + i] = (k * vy) as f32;
+    // each node stands alone: rows of nodes are shared out over the cores
+    let node = |i: usize, j: usize, near: &mut Vec<(usize, f64)>| -> Option<(f32, f32)> {
+        let (x, y) = ((i * G) as f64, (j * G) as f64);
+        let (ex, ey) = ((bx0 - x).max(0.0).max(x - bx1), (by0 - y).max(0.0).max(y - by1));
+        if ex * ex + ey * ey > d_cut * d_cut {
+            return None;
         }
+        let dmin = ms.iter().fold(1e18f64, |d, m| d.min((m.x - x).powi(2) + (m.y - y).powi(2))).sqrt();
+        let k = (-((dmin - full).max(0.0) / fade).powi(2)).exp();
+        if k < 0.01 {
+            return None;
+        }
+        let d2 = dmin * dmin;
+        let (mut s, mut sx, mut sy, mut gx, mut gy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        let (mut gxx, mut gxy, mut gyy, mut txx, mut txy, mut tyx, mut tyy) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        let mut wmax = 0.0f64;
+        near.clear();
+        for (q, m) in ms.iter().enumerate() {
+            let (u, v) = (m.x - x, m.y - y);
+            // weight relative to the nearest check point: below 2e-9 of its weight is left out
+            let e = u * u + v * v - d2;
+            if e > cut_e {
+                continue;
+            }
+            let w = m.w * (-e / s2).exp();
+            near.push((q, w));
+            wmax = wmax.max(w);
+            s += w;
+            sx += w * m.dx;
+            sy += w * m.dy;
+            gx += w * u;
+            gy += w * v;
+            gxx += w * u * u;
+            gxy += w * u * v;
+            gyy += w * v * v;
+            txx += w * u * m.dx;
+            txy += w * v * m.dx;
+            tyx += w * u * m.dy;
+            tyy += w * v * m.dy;
+        }
+        let (mut vx, mut vy) = (sx / s, sy / s);
+        let lam = 0.02 * s * sig * sig;
+        let mat = [[s, gx, gy], [gx, gxx + lam, gxy], [gy, gxy, gyy + lam]];
+        if let (Some(cx), Some(cy)) = (solve(&mat, [sx, txx, txy]), solve(&mat, [sy, tyx, tyy])) {
+            // the plane's value at the node, never beyond what the nearby measurements span
+            let thr = 0.1 * wmax;
+            let (mut lx, mut hx, mut ly, mut hy) = (1e9f64, -1e9f64, 1e9f64, -1e9f64);
+            for &(q, w) in near.iter() {
+                if w >= thr {
+                    lx = lx.min(ms[q].dx);
+                    hx = hx.max(ms[q].dx);
+                    ly = ly.min(ms[q].dy);
+                    hy = hy.max(ms[q].dy);
+                }
+            }
+            vx = hx.min(lx.max(cx[0]));
+            vy = hy.min(ly.max(cy[0]));
+        }
+        Some(((k * vx) as f32, (k * vy) as f32))
+    };
+    {
+        let rows = Mutex::new(f.fx.chunks_mut(nx).zip(f.fy.chunks_mut(nx)).enumerate());
+        thread::scope(|sc| {
+            for _ in 0..threads() {
+                sc.spawn(|| {
+                    let mut near: Vec<(usize, f64)> = Vec::new();
+                    loop {
+                        let job = rows.lock().ok().and_then(|mut r| r.next());
+                        let Some((j, (row_x, row_y))) = job else { break };
+                        for (i, (fx, fy)) in row_x.iter_mut().zip(row_y.iter_mut()).enumerate() {
+                            if let Some(v) = node(i, j, &mut near) {
+                                (*fx, *fy) = v;
+                            }
+                        }
+                    }
+                });
+            }
+        });
     }
     f
 }

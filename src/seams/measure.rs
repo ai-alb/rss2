@@ -32,6 +32,30 @@ pub struct Seam {
     pub p90: f64,
 }
 
+/// Windows kept between the trials of one piece's reshape: they come from the earlier scans and the pose,
+/// which the reshape leaves alone. Dropped when the search radius changes. Processor matching only.
+#[derive(Default)]
+pub struct Windows(Mutex<(i64, HashMap<(i64, i64), Arc<Vec<f64>>>)>);
+
+impl Windows {
+    fn get(&self, at: (i64, i64), r: i64, make: impl FnOnce() -> Vec<f64>) -> Arc<Vec<f64>> {
+        if let Ok(mut kept) = self.0.lock() {
+            if kept.0 != r {
+                *kept = (r, HashMap::new());
+            }
+            if let Some(win) = kept.1.get(&at) {
+                return Arc::clone(win);
+            }
+        }
+        // made outside the lock: the other threads go on meanwhile
+        let win = Arc::new(make());
+        if let Ok(mut kept) = self.0.lock() {
+            kept.1.insert(at, Arc::clone(&win));
+        }
+        win
+    }
+}
+
 /// Median as the html `pxMed`: the upper middle value.
 pub fn median(a: &[f64]) -> f64 {
     let mut s = a.to_vec();
@@ -48,10 +72,11 @@ pub fn measure(
     t: i64,
     reach: i64,
     card: Option<&Matcher>,
+    keep_windows: Option<&Windows>,
     cancel: &AtomicBool,
 ) -> Result<Seam, Stop> {
     let start = Instant::now();
-    let seam = measure_inner(b, anchors, scans, t, reach, card, cancel);
+    let seam = measure_inner(b, anchors, scans, t, reach, card, keep_windows, cancel);
     crate::diag::add(crate::diag::Slot::Measure, start.elapsed());
     seam
 }
@@ -63,6 +88,7 @@ fn measure_inner(
     t: i64,
     reach: i64,
     card: Option<&Matcher>,
+    keep_windows: Option<&Windows>,
     cancel: &AtomicBool,
 ) -> Result<Seam, Stop> {
     let blocks = block::blocks(b, anchors, t);
@@ -107,8 +133,19 @@ fn measure_inner(
         }
     }
     let found = on_threads(picked.len(), cancel, |i| {
-        let (tpl, win) = pair(i);
-        block::match_block(&tpl, &win, tt, rr).map(|m| hit(i, m))
+        let found = match keep_windows {
+            Some(kept) => {
+                let blk = picked[i];
+                let tpl = block::template(sb, blk.x, blk.y, tt);
+                let win = kept.get((blk.x, blk.y), r, || block::window(&sa[blk.anchor], &blk, r, s));
+                block::match_block(&tpl, &win, tt, rr)
+            }
+            None => {
+                let (tpl, win) = pair(i);
+                block::match_block(&tpl, &win, tt, rr)
+            }
+        };
+        found.map(|m| hit(i, m))
     })?;
     summary(found.into_iter().flatten().collect(), cancel)
 }

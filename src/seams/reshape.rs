@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use super::block::Grey;
+use super::block::{self, Grey};
 use super::field::{self, Field};
 use super::gpu::Matcher;
-use super::measure::{self, Seam};
+use super::measure::{self, Seam, Windows};
 use super::{better, reach_of, warp, Stop, PX};
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
@@ -26,9 +26,9 @@ pub struct Job<'a> {
     pub cancel: &'a AtomicBool,
 }
 
-/// Up to six rounds. `now` and `reach` follow the last accepted round. `greys[b.id]` always holds the
-/// grey of the last accepted scan; the pixels of it go to `best`. An error or cancel keeps what was
-/// accepted so far.
+/// Runs the trial rounds, then redraws the whole scan once with the accepted field: the trials redraw
+/// only what the seam blocks read. `greys[b.id]` and `best` are whole again on return, also after a
+/// cancel.
 pub fn rounds(
     job: &Job,
     greys: &mut HashMap<u32, Arc<Grey>>,
@@ -38,7 +38,34 @@ pub fn rounds(
     name: &str,
     best: &mut Option<Vec<u8>>,
 ) -> Result<(), Stop> {
-    let mut total: Option<Field> = None;
+    let mut total = None;
+    let ended = trials(job, greys, now, reach, say, name, &mut total);
+    if let Some(field) = total {
+        // a cancel must not lose the accepted rounds: this redraw runs to the end
+        let go = AtomicBool::new(false);
+        let began = std::time::Instant::now();
+        let data = warp::warp(job.base, &field, job.card, &go)?;
+        greys.insert(job.b.id, Arc::new(Grey::raw(job.base.w, job.base.h, job.base.channels, &data)));
+        crate::diag::add(crate::diag::Slot::Redraw, began.elapsed());
+        *best = Some(data);
+    }
+    ended
+}
+
+/// Up to six rounds. `now` and `reach` follow the last accepted round. `greys[b.id]` always holds the
+/// grey of the last accepted scan (seam blocks only); its field goes to `total`. An error or cancel keeps
+/// what was accepted so far.
+fn trials(
+    job: &Job,
+    greys: &mut HashMap<u32, Arc<Grey>>,
+    now: &mut Seam,
+    reach: &mut i64,
+    say: &dyn Fn(String),
+    name: &str,
+    total: &mut Option<Field>,
+) -> Result<(), Stop> {
+    let spans = block::spans(&block::blocks(job.b, job.head, job.size), job.size, job.base.h);
+    let windows = Windows::default();
     // how much of the worst offset the previous round removed, and with which strength
     let (mut last_ratio, mut last_g) = (0.0f64, 1.0f64);
     for k in 0..6 {
@@ -61,12 +88,12 @@ pub fn rounds(
         let mut accepted = None;
         for &gam in strengths {
             let step = if gam == 1.0 { f0.clone() } else { f0.scaled(gam) };
-            let trial = field::compose(total.as_ref(), step);
+            let trial = field::compose((*total).as_ref(), step);
             let began = std::time::Instant::now();
-            let data = warp::warp(job.base, &trial, job.card, job.cancel)?;
-            greys.insert(job.b.id, Arc::new(Grey::raw(job.base.w, job.base.h, job.base.channels, &data)));
+            let data = warp::warp_spans(job.base, &trial, &spans, job.cancel)?;
+            greys.insert(job.b.id, Arc::new(Grey::spans(job.base.w, job.base.h, job.base.channels, &data, &spans)));
             crate::diag::add(crate::diag::Slot::Redraw, began.elapsed());
-            let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.card, job.cancel) {
+            let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.card, Some(&windows), job.cancel) {
                 Ok(next) => next,
                 Err(stop) => {
                     restore(greys, job.b.id, &accepted_grey);
@@ -74,19 +101,18 @@ pub fn rounds(
                 }
             };
             if better(&next, now) {
-                accepted = Some((trial, data, next, gam));
+                accepted = Some((trial, next, gam));
                 break;
             }
             restore(greys, job.b.id, &accepted_grey);
         }
-        let Some((trial, data, next, used)) = accepted else { break };
+        let Some((trial, next, used)) = accepted else { break };
         let gain = now.p90 - next.p90;
         last_ratio = next.p90 / now.p90;
         last_g = used;
         *now = next;
         *reach = reach_of(now);
-        total = Some(trial);
-        *best = Some(data);
+        *total = Some(trial);
         if gain < PX.warp_min_gain {
             break;
         }

@@ -81,12 +81,12 @@ pub fn stage(
         let mut reach = 0;
         let mut fine = 0;
         let size = |fine: i64| if fine == 0 { PX.t } else { fine };
-        let mut now = measure::measure(b, head, &greys, size(fine), reach, card, cancel)?;
+        let mut now = measure::measure(b, head, &greys, size(fine), reach, card, None, cancel)?;
         if now.n < 6 {
             // sparse line work: smaller blocks
             for t in [64, 48] {
                 fine = t;
-                let alt = measure::measure(b, head, &greys, size(fine), reach, card, cancel)?;
+                let alt = measure::measure(b, head, &greys, size(fine), reach, card, None, cancel)?;
                 if alt.n >= 6 {
                     now = alt;
                     break;
@@ -106,7 +106,7 @@ pub fn stage(
             let pose = (b.x, b.y, b.rot);
             let r = rigid::seam_rigid(b, &now.m);
             rigid::apply(b, &r);
-            let next = match measure::measure(b, head, &greys, size(fine), reach, card, cancel) {
+            let next = match measure::measure(b, head, &greys, size(fine), reach, card, None, cancel) {
                 Ok(next) => next,
                 Err(stop) => {
                     (b.x, b.y, b.rot) = pose; // the unmeasured move is taken back

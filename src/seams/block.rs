@@ -55,6 +55,20 @@ pub fn blocks(b: &Piece, anchors: &[Piece], t: i64) -> Vec<Block> {
     found
 }
 
+/// Per image row, the `x0..x1` that any of the `t` wide blocks reads; (0, 0) for none.
+pub fn spans(blocks: &[Block], t: i64, h: u32) -> Vec<(usize, usize)> {
+    let mut rows = vec![(0usize, 0usize); h as usize];
+    for b in blocks {
+        let (x0, x1) = (b.x.max(0) as usize, (b.x + t).max(0) as usize);
+        let top = (b.y.max(0) as usize).min(rows.len());
+        let bottom = ((b.y + t).max(0) as usize).min(rows.len());
+        for r in &mut rows[top..bottom] {
+            *r = if r.0 >= r.1 { (x0, x1) } else { (r.0.min(x0), r.1.max(x1)) };
+        }
+    }
+    rows
+}
+
 /// Grey plane of a scan, made once per run: html formula `0.299 R + 0.587 G + 0.114 B` (not the integer
 /// one). Reads are edge clamped.
 pub struct Grey {
@@ -88,6 +102,24 @@ impl Grey {
                 });
             }
         });
+        Grey { w, h, d }
+    }
+
+    /// As `raw` for the pixels in `spans` only (one `x0..x1` per row), 0 elsewhere.
+    pub fn spans(w: u32, h: u32, channels: u8, data: &[u8], spans: &[(usize, usize)]) -> Grey {
+        let (w, h) = (w as usize, h as usize);
+        let ch = if channels == 1 { 1 } else { 3 };
+        let mut d = vec![0.0f32; (data.len() / ch).min(w * h)];
+        for ((y, row), &(x0, x1)) in d.chunks_exact_mut(w.max(1)).enumerate().zip(spans) {
+            let x1 = x1.min(w);
+            if x0 >= x1 {
+                continue;
+            }
+            let src = &data[(y * w + x0) * ch..(y * w + x1) * ch];
+            for (o, p) in row[x0..x1].iter_mut().zip(src.chunks_exact(ch)) {
+                *o = if ch == 1 { f32::from(p[0]) } else { f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114 };
+            }
+        }
         Grey { w, h, d }
     }
 

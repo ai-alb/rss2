@@ -52,6 +52,36 @@ pub fn warp(s: &Scan, f: &Field, card: Option<&Matcher>, cancel: &AtomicBool) ->
     Ok(out)
 }
 
+/// The same redraw for the pixels in `spans` only (one `x0..x1` per row), on the processor. All other
+/// pixels stay black: for trial rounds, which only read the blocks of the seam.
+pub fn warp_spans(s: &Scan, f: &Field, spans: &[(usize, usize)], cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
+    let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
+    let mut out = vec![0u8; w * h * ch];
+    if w == 0 || h == 0 || ch == 0 || s.data.len() < w * h * ch {
+        return Ok(out);
+    }
+    {
+        // single rows from a shared queue: the spans are not equally wide
+        let rows = Mutex::new(out.chunks_exact_mut(w * ch).zip(spans).enumerate());
+        thread::scope(|sc| {
+            for _ in 0..threads() {
+                sc.spawn(|| loop {
+                    let job = rows.lock().ok().and_then(|mut r| r.next());
+                    let Some((y, (row, &(x0, x1)))) = job else { break };
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    line(s, f, y, x0, x1.min(w), row);
+                });
+            }
+        });
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Stop);
+    }
+    Ok(out)
+}
+
 /// Threads the reshape runs on: all cores but one, at most 12.
 pub(super) fn threads() -> usize {
     thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1)).clamp(1, 12)
@@ -59,48 +89,56 @@ pub(super) fn threads() -> usize {
 
 /// Rows `y0..` of the result, as many as `out` holds.
 pub(super) fn band(s: &Scan, f: &Field, y0: usize, out: &mut [u8]) {
+    let w = s.w as usize;
+    for (r, row) in out.chunks_exact_mut(w * usize::from(s.channels)).enumerate() {
+        line(s, f, y0 + r, 0, w, row);
+    }
+}
+
+/// Pixels `x0..x1` of row `y`. `row` is the whole row.
+fn line(s: &Scan, f: &Field, y: usize, x0: usize, x1: usize, row: &mut [u8]) {
+    if x0 >= x1 {
+        return;
+    }
     let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
     let g = G as f64;
-    for (r, row) in out.chunks_exact_mut(w * ch).enumerate() {
-        let y = y0 + r;
-        let (gj, ty) = (y / G, y as f64 / g - (y / G) as f64);
-        let (start, end) = (gj * f.nx, f.fx.len().min(gj * f.nx + 2 * f.nx));
-        if (start..end).all(|k| f.fx[k] == 0.0 && f.fy[k] == 0.0) {
-            row.copy_from_slice(&s.data[y * w * ch..(y + 1) * w * ch]);
+    let (gj, ty) = (y / G, y as f64 / g - (y / G) as f64);
+    let (start, end) = (gj * f.nx, f.fx.len().min(gj * f.nx + 2 * f.nx));
+    if (start..end).all(|k| f.fx[k] == 0.0 && f.fy[k] == 0.0) {
+        row[x0 * ch..x1 * ch].copy_from_slice(&s.data[(y * w + x0) * ch..(y * w + x1) * ch]);
+        return;
+    }
+    for x in x0..x1 {
+        let (gi, tx) = (x / G, x as f64 / g - (x / G) as f64);
+        let k = gj * f.nx + gi;
+        let at = |p: &[f32]| {
+            (f64::from(p[k]) * (1.0 - tx) + f64::from(p[k + 1]) * tx) * (1.0 - ty)
+                + (f64::from(p[k + f.nx]) * (1.0 - tx) + f64::from(p[k + f.nx + 1]) * tx) * ty
+        };
+        let (dx, dy) = (at(&f.fx), at(&f.fy));
+        let out_px = &mut row[x * ch..(x + 1) * ch];
+        if dx.abs() < 0.02 && dy.abs() < 0.02 {
+            out_px.copy_from_slice(&s.data[(y * w + x) * ch..(y * w + x + 1) * ch]);
             continue;
         }
-        for x in 0..w {
-            let (gi, tx) = (x / G, x as f64 / g - (x / G) as f64);
-            let k = gj * f.nx + gi;
-            let at = |p: &[f32]| {
-                (f64::from(p[k]) * (1.0 - tx) + f64::from(p[k + 1]) * tx) * (1.0 - ty)
-                    + (f64::from(p[k + f.nx]) * (1.0 - tx) + f64::from(p[k + f.nx + 1]) * tx) * ty
-            };
-            let (dx, dy) = (at(&f.fx), at(&f.fy));
-            let out_px = &mut row[x * ch..(x + 1) * ch];
-            if dx.abs() < 0.02 && dy.abs() < 0.02 {
-                out_px.copy_from_slice(&s.data[(y * w + x) * ch..(y * w + x + 1) * ch]);
-                continue;
-            }
-            let (px, py) = (x as f64 - dx, y as f64 - dy);
-            let (fx0, fy0) = (px.floor(), py.floor());
-            let (wx, wy) = (cubic(px - fx0), cubic(py - fy0));
-            let (x0, yy) = (fx0 as i64, fy0 as i64);
-            let mut acc = [0.0f64; 3];
-            for (n, wyn) in wy.iter().enumerate() {
-                let sy = (yy + n as i64 - 1).clamp(0, h as i64 - 1) as usize;
-                for (m, wxm) in wx.iter().enumerate() {
-                    let sx = (x0 + m as i64 - 1).clamp(0, w as i64 - 1) as usize;
-                    let v = wxm * wyn;
-                    let q = (sy * w + sx) * ch;
-                    for c in 0..ch {
-                        acc[c] += v * f64::from(s.data[q + c]);
-                    }
+        let (px, py) = (x as f64 - dx, y as f64 - dy);
+        let (fx0, fy0) = (px.floor(), py.floor());
+        let (wx, wy) = (cubic(px - fx0), cubic(py - fy0));
+        let (x0, yy) = (fx0 as i64, fy0 as i64);
+        let mut acc = [0.0f64; 3];
+        for (n, wyn) in wy.iter().enumerate() {
+            let sy = (yy + n as i64 - 1).clamp(0, h as i64 - 1) as usize;
+            for (m, wxm) in wx.iter().enumerate() {
+                let sx = (x0 + m as i64 - 1).clamp(0, w as i64 - 1) as usize;
+                let v = wxm * wyn;
+                let q = (sy * w + sx) * ch;
+                for c in 0..ch {
+                    acc[c] += v * f64::from(s.data[q + c]);
                 }
             }
-            for c in 0..ch {
-                out_px[c] = (acc[c] + 0.5).floor().clamp(0.0, 255.0) as u8;
-            }
+        }
+        for c in 0..ch {
+            out_px[c] = (acc[c] + 0.5).floor().clamp(0.0, 255.0) as u8;
         }
     }
 }
