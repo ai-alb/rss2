@@ -24,7 +24,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         return;
     }
     let row = columns(ui, 1);
-    let tip = "Rotate every piece upright, crop the page edge and soft part, then align all pieces.";
+    let tip = "Rotate every piece upright, crop the page edge, then align all pieces.";
     if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {
         *action = Some(Action::AutoAll);
     }
@@ -66,12 +66,9 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         if let Some(v) = number_with(ui, two[1], params.max_tilt, 1, 0.1, Wheel::Step(0.5)) {
             params.max_tilt = v.clamp(0.0, 10.0);
         }
-        let crops = labelled(ui, &["Auto-crop inset %", "Soft-edge crop % (0 = off)"]);
+        let crops = labelled(ui, &["Auto-crop inset %"]);
         if let Some(v) = number(ui, crops[0], params.inset, 1, 0.1) {
             params.inset = v.clamp(0.0, 15.0);
-        }
-        if let Some(v) = number(ui, crops[1], params.soft, 1, 0.1) {
-            params.soft = v.clamp(0.0, 6.0);
         }
         let tip = "After adding scans, automatically arrange, rotate and align them.";
         super::check::checkbox(ui, &mut params.auto_load, "Arrange, rotate and align automatically after loading scans").on_hover_text(tip);

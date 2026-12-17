@@ -112,7 +112,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         }
 
         let auto = columns(ui, 1);
-        let tip = "Rotate this piece upright and crop the page edge and soft part.";
+        let tip = "Rotate this piece upright and crop the page edge.";
         if sidebar::tint_button(ui, auto[0], glyph::Glyph::Zap, "Auto-Fix Selected", tip) {
             *action = Some(Action::Piece(PieceAction::AutoFix));
         }
