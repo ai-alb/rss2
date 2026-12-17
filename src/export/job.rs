@@ -13,6 +13,7 @@ use eframe::egui;
 use super::clean;
 use super::compose::{self, Scene, Stop};
 use super::encode::{self, Picture};
+use super::estimate::Sizes;
 use super::pdf;
 use super::plan::{self, Format, Plan, Seam, Settings};
 use crate::io::decode::Scan;
@@ -45,7 +46,7 @@ impl Exporter {
     }
 
     /// Starts an export of these visible pieces (drawing order). `folder` is where the save dialog opens.
-    pub fn start(&mut self, ctx: &egui::Context, pieces: Vec<(Piece, Arc<Scan>)>, plan: Plan, settings: Settings, folder: Option<PathBuf>, as_pdf: bool) {
+    pub fn start(&mut self, ctx: &egui::Context, pieces: Vec<(Piece, Arc<Scan>)>, plan: Plan, settings: Settings, folder: Option<PathBuf>, as_pdf: bool, estimate: Option<Sizes>) {
         if self.busy() {
             return;
         }
@@ -59,7 +60,7 @@ impl Exporter {
                 let _ = tx.send(event);
                 ctx.request_repaint();
             };
-            let end = match export(&send, &cancel, &pieces, &plan, &settings, folder.as_deref(), as_pdf) {
+            let end = match export(&send, &cancel, &pieces, &plan, &settings, folder.as_deref(), as_pdf, estimate) {
                 Ok(text) => Event::Done { text: text.0, bad: text.1, saved: true },
                 Err(Stop::Cancelled) => Event::Done { text: "Export cancelled.".to_string(), bad: false, saved: false },
                 Err(Stop::Failed(text)) => Event::Done { text, bad: true, saved: false },
@@ -122,6 +123,7 @@ fn export(
     s: &Settings,
     folder: Option<&Path>,
     as_pdf: bool,
+    estimate: Option<Sizes>,
 ) -> Result<(String, bool), Stop> {
     let say = |text: String| send(Event::Working(text));
     let started = Instant::now();
@@ -146,6 +148,8 @@ fn export(
     let mut msg = String::new();
     let mut bad = false;
     let mut chosen: Option<(Vec<u8>, &str)> = None;
+    // the estimate is for the JPEG at the first quality only
+    let mut first_quality = true;
     if s.format != Format::Jpeg {
         // Clean scan noise: paper white, palette PNG (colour only, html 2095-2100)
         let palette = if s.clean && s.clean_applies() {
@@ -181,6 +185,7 @@ fn export(
             if msg.is_empty() {
                 msg = "Saved as JPEG".to_string();
             }
+            first_quality = fit.quality == encode::Q_BEST;
             msg.push_str(&format!(" at {} % quality.", fit.quality));
             if fit.over {
                 msg.push_str(&format!(" Still over the {} MB limit: choose a smaller output size.", mb(max)));
@@ -225,6 +230,12 @@ fn export(
     if !msg.is_empty() {
         text.push(' ');
         text.push_str(msg.trim());
+    }
+    if let Some(e) = estimate {
+        let (r, comparable) = if ext == "png" { (e.png, true) } else { (e.jpeg, first_quality) };
+        if comparable {
+            text.push_str(&format!(" Estimate was {} MB ({} to {}), the file is {} MB.", mb(r.mid()), mb(r.low), mb(r.high), mb(embedded)));
+        }
     }
     text.push_str(&format!(" Rendered in {rendered:.1} s, encoded in {encoded:.1} s."));
     Ok((text, bad))

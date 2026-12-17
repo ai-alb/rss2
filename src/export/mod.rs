@@ -3,6 +3,7 @@
 pub mod clean;
 pub mod compose;
 pub mod encode;
+pub mod estimate;
 pub mod job;
 pub mod level;
 pub mod pdf;

@@ -11,13 +11,27 @@ use crate::model::sheet::Sheet;
 
 const CONTROL: f32 = 34.0;
 
-pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
+/// What the Estimate sizes button and the lines under it show (design D34).
+pub struct EstimateView {
+    /// The button can be pressed.
+    pub enabled: bool,
+    /// An estimate is running: the button stops it.
+    pub running: bool,
+    /// Why the button is off, empty when it is on.
+    pub hint: String,
+    /// The last estimate, as lines of text.
+    pub lines: Vec<String>,
+    /// The layout or a setting changed since the lines were made.
+    pub outdated: bool,
+}
+
+pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
     let top = labelled(ui, &["Output size", "Colour"]);
     choose(ui, top[0], "export-size", &mut s.scale, &SCALES);
     choose(ui, top[1], "export-colour", &mut s.gray, &[(false, "Colour"), (true, "Grayscale (smaller)")]);
     let format = labelled(ui, &["Format"]);
-    let formats = [(Format::Auto, "Auto: PNG, or JPEG if over max size"), (Format::Png, "PNG (lossless)"), (Format::Jpeg, "JPEG (smaller)")];
+    let formats = [(Format::Auto, "Auto: PNG, or JPEG if over max size"), (Format::Png, "PNG (lossless)"), (Format::Jpeg, "JPEG (lossy)")];
     choose(ui, format[0], "export-format", &mut s.format, &formats);
     let name = labelled(ui, &["File name"]);
     text_field(ui, name[0], &mut s.name);
@@ -35,6 +49,8 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
         let tip = "Turn paper white and reduce the image to a limited palette. Much smaller PNG (PNG only).";
         super::check::checkbox(ui, &mut s.clean, "Clean scan noise (keeps colour, much smaller PNG)").on_hover_text(tip);
     }
+
+    estimate_block(ui, est, action);
 
     egui::CollapsingHeader::new("Advanced").default_open(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -68,6 +84,28 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
             }
         }
     });
+}
+
+/// The Estimate sizes button with its lines (design D34): the file sizes of PNG and JPEG for the stitched image.
+fn estimate_block(ui: &mut egui::Ui, est: &EstimateView, action: &mut Option<Action>) {
+    ui.add_enabled_ui(est.enabled || est.running, |ui| {
+        let row = columns(ui, 1);
+        let (text, tip, ask) = if est.running {
+            ("Stop estimate", "Stop the size estimate (Esc).", Action::CancelEstimate)
+        } else {
+            ("Estimate sizes", "Draw a few strips of the stitched image and guess the PNG and JPEG file sizes. Run it after the scans are stitched.", Action::EstimateSizes)
+        };
+        if button(ui, row[0], None, text, false, tip) {
+            *action = Some(ask);
+        }
+    });
+    if !est.hint.is_empty() && !est.running {
+        ui.label(RichText::new(&est.hint).size(10.36).color(theme::MUTED));
+    }
+    let colour = if est.outdated { theme::WARN } else { theme::MUTED };
+    for line in &est.lines {
+        ui.label(RichText::new(line).size(10.64).color(colour));
+    }
 }
 
 /// A value typed into the DPI field stays, whatever the next scans state.

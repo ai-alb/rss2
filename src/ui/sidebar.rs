@@ -52,6 +52,8 @@ pub struct Look<'a> {
     pub aligning: Option<&'a str>,
     /// Search time of the last alignment, empty before one.
     pub searched: &'a str,
+    /// The size estimate of the Export card.
+    pub estimate: &'a export_card::EstimateView,
 }
 
 /// What the user asked for in the sidebar.
@@ -69,6 +71,9 @@ pub enum Action {
     /// The same image wrapped in a one page PDF.
     ExportPdf,
     CancelExport,
+    /// Estimate the PNG and JPEG sizes of the stitched image.
+    EstimateSizes,
+    CancelEstimate,
     /// Align the selected piece to the others.
     AlignSelected,
     /// Align every visible piece.
@@ -167,7 +172,7 @@ impl Sidebar {
                         } else if i == 2 {
                             whole_card::body(ui, sheet, look, &mut self.turn_deg, &mut action);
                         } else {
-                            export_card::body(ui, &mut self.export);
+                            export_card::body(ui, &mut self.export, look.estimate, &mut action);
                         }
                     });
                     // under Scans; it opens again each time it reappears (html `updatePieceUI`)

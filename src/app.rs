@@ -7,6 +7,7 @@ use std::time::Duration;
 use eframe::egui;
 
 use crate::align::job::Aligner;
+use crate::export::estimate::{self, Estimator, Outcome};
 use crate::export::job::{self, Exporter};
 use crate::export::plan::Plan;
 use crate::io::decode::Scan;
@@ -14,6 +15,7 @@ use crate::load::Loader;
 use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
 use crate::ui::piece::PieceAction;
+use crate::ui::export_card::EstimateView;
 use crate::ui::sidebar::{Action, Status, Tone};
 use crate::ui::{confirm, cursor, sidebar, stage};
 use crate::view::canvas::Canvas;
@@ -24,6 +26,7 @@ pub struct App {
     canvas: Canvas,
     loader: Loader,
     exporter: Exporter,
+    estimator: Estimator,
     aligner: Aligner,
     /// Why pieces of the running alignment could not be placed.
     failures: Vec<String>,
@@ -53,6 +56,7 @@ impl App {
             canvas: Canvas::new(),
             loader: Loader::new(),
             exporter: Exporter::new(),
+            estimator: Estimator::new(),
             aligner: Aligner::default(),
             failures: Vec::new(),
             auto: None,
@@ -159,8 +163,76 @@ impl App {
         let pieces: Vec<(Piece, Arc<Scan>)> =
             self.sheet.pieces.iter().filter(|p| p.visible).filter_map(|p| Some((p.clone(), Arc::clone(self.sheet.images.get(&p.id)?)))).collect();
         let folder = self.sheet.pieces.iter().find_map(|p| self.sheet.images.get(&p.id)?.folder.clone());
+        // a running estimate would only slow the export down; one that is current tells how close it was
+        self.estimator.cancel();
+        let estimate = self.estimator.current(estimate::signature(&self.sheet, &settings, &plan));
         self.say("Rendering\u{2026} large plans can take a few seconds.", Tone::Plain);
-        self.exporter.start(ctx, pieces, plan, settings, folder, as_pdf);
+        self.exporter.start(ctx, pieces, plan, settings, folder, as_pdf, estimate);
+    }
+
+    /// Why the size estimate cannot run now (design D34: only after stitching), or `None`.
+    fn estimate_blocked(&self) -> Option<&'static str> {
+        if self.loader.busy() {
+            return Some("Still loading the previous scans...");
+        }
+        if self.aligner.busy() {
+            return Some("Wait until the alignment is done.");
+        }
+        if self.exporter.busy() {
+            return Some("An export is running.");
+        }
+        let Some(bounds) = self.sheet.canvas() else {
+            return Some("Load at least one scan.");
+        };
+        // stitched: one piece, or an alignment ran, or the pieces were placed by hand
+        let visible: Vec<&Piece> = self.sheet.pieces.iter().filter(|p| p.visible).collect();
+        if visible.len() > 1 && !visible.iter().any(|p| p.score.is_some() || (p.x, p.y) != p.laid) {
+            return Some("Stitch first (Auto-Fix & Align), then estimate.");
+        }
+        if Plan::new(bounds, self.sidebar.export.scale).too_large() {
+            return Some("The output is too large. Pick a smaller output size.");
+        }
+        None
+    }
+
+    /// The Estimate sizes button and its lines for this frame.
+    fn estimate_view(&self) -> EstimateView {
+        let settings = &self.sidebar.export;
+        let blocked = self.estimate_blocked();
+        let mut lines = Vec::new();
+        let mut outdated = false;
+        if let Some((made, sizes)) = self.estimator.last {
+            let now = self.sheet.canvas().map(|b| estimate::signature(&self.sheet, settings, &Plan::new(b, settings.scale)));
+            outdated = now != Some(made);
+            lines = estimate::lines(&sizes, settings);
+            if outdated {
+                lines.insert(0, "Outdated: the layout or a setting changed.".to_string());
+            }
+        }
+        let running = self.estimator.busy();
+        // the running estimate itself blocks nothing here: `running` swaps the button
+        EstimateView { enabled: blocked.is_none() && !running, running, hint: blocked.unwrap_or("").to_string(), lines, outdated }
+    }
+
+    /// Draws a few strips of the stitched image and guesses the file sizes, on a worker thread.
+    fn estimate(&mut self, ctx: &egui::Context) {
+        if self.estimator.busy() {
+            return;
+        }
+        if let Some(why) = self.estimate_blocked() {
+            self.say(why, Tone::Plain);
+            return;
+        }
+        let Some(bounds) = self.sheet.canvas() else {
+            return;
+        };
+        let settings = self.sidebar.export.clone();
+        let plan = Plan::new(bounds, settings.scale);
+        let pieces: Vec<(Piece, Arc<Scan>)> =
+            self.sheet.pieces.iter().filter(|p| p.visible).filter_map(|p| Some((p.clone(), Arc::clone(self.sheet.images.get(&p.id)?)))).collect();
+        let sig = estimate::signature(&self.sheet, &settings, &plan);
+        self.say("Estimating sizes\u{2026} a few seconds. Esc stops it.", Tone::Plain);
+        self.estimator.start(ctx, pieces, plan, settings, sig);
     }
 
     fn act(&mut self, ctx: &egui::Context, action: Action) {
@@ -168,6 +240,8 @@ impl App {
             Action::Export => self.export(ctx, false),
             Action::ExportPdf => self.export(ctx, true),
             Action::CancelExport => self.exporter.cancel(),
+            Action::EstimateSizes => self.estimate(ctx),
+            Action::CancelEstimate => self.estimator.cancel(),
             Action::AlignSelected => self.align(ctx, false),
             Action::AlignAll => self.align(ctx, true),
             Action::CancelAlign => self.aligner.cancel(),
@@ -233,6 +307,17 @@ impl eframe::App for App {
                 }
             }
         }
+        match self.estimator.poll() {
+            Some(Outcome::Done) => self.say("Sizes estimated. See the Export card.", Tone::Ok),
+            // an export that started the stop has its own message
+            Some(Outcome::Cancelled) => {
+                if !self.exporter.busy() {
+                    self.say("Estimate stopped.", Tone::Plain);
+                }
+            }
+            Some(Outcome::Failed(text)) => self.say(text, Tone::Bad),
+            None => {}
+        }
         for event in self.aligner.poll() {
             self.aligned(event);
         }
@@ -244,6 +329,9 @@ impl eframe::App for App {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.exporter.busy() {
                 self.exporter.cancel();
+            }
+            if self.estimator.busy() {
+                self.estimator.cancel();
             }
             if self.aligner.busy() {
                 self.aligner.cancel();
@@ -283,7 +371,8 @@ impl eframe::App for App {
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let aligning = self.aligner.busy().then_some(self.aligner.doing.as_str());
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched };
+        let estimate_view = self.estimate_view();
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched, estimate: &estimate_view };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let free = !self.confirming && !self.aligner.busy();
         let busy = self.aligner.busy() || self.loader.busy() || self.exporter.busy();

@@ -362,6 +362,47 @@ impl Scene<'_> {
     }
 }
 
+impl Scene<'_> {
+    /// Only the rows of these strips (`y0..y1` each, inside the picture), RGB, one buffer per strip, in the
+    /// order given. The size estimate uses it: the same drawing code as `render`, a few rows only.
+    pub fn render_strips(&self, strips: &[(usize, usize)], cancel: &AtomicBool) -> Result<Vec<Vec<u8>>, Stop> {
+        let w = self.w;
+        let workers = thread::available_parallelism().map_or(2, usize::from).clamp(1, 32).min(strips.len().max(1));
+        let next = AtomicUsize::new(0);
+        let made: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
+        thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    let mut work = Work::default();
+                    loop {
+                        if cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&(y0, y1)) = strips.get(i) else {
+                            break;
+                        };
+                        let mut out = vec![0u8; w * (y1 - y0) * 3];
+                        self.band(y0, y1, &mut out, &mut work);
+                        if let Ok(mut all) = made.lock() {
+                            all.push((i, out));
+                        }
+                    }
+                });
+            }
+        });
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Cancelled);
+        }
+        let mut parts = made.into_inner().map_err(|_| Stop::Failed("The size estimate failed.".to_string()))?;
+        if parts.len() != strips.len() {
+            return Err(Stop::Failed("The size estimate failed.".to_string()));
+        }
+        parts.sort_by_key(|part| part.0);
+        Ok(parts.into_iter().map(|part| part.1).collect())
+    }
+}
+
 /// Grey from colour with the html's integer formula (`(77 R + 150 G + 29 B) >> 8`), one byte per pixel.
 pub fn to_gray(rgb: &[u8]) -> Result<Vec<u8>, Stop> {
     let mut out: Vec<u8> = Vec::new();

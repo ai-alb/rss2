@@ -15,7 +15,7 @@ pub struct Picture {
 }
 
 /// JPEG qualities the size search tries, in percent (html 2145-2155 used .95 and .4).
-const Q_BEST: u8 = 95;
+pub const Q_BEST: u8 = 95;
 const Q_WORST: u8 = 40;
 /// Bisection rounds between the two.
 const ROUNDS: usize = 6;
