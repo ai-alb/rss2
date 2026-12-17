@@ -1,10 +1,11 @@
 //! Pixel-exact seams (html 3779-4509, `pixelSeams` 4430): measure the offset left in many blocks along
 //! each overlap, move (and where safe turn) the later scan to remove it, then bend it slightly where
-//! that is not enough. CPU only.
+//! that is not enough. The block matching can run on the graphics card; the rest is CPU.
 
 mod affine;
 mod block;
 mod field;
+pub mod gpu;
 mod measure;
 mod reshape;
 mod rigid;
@@ -63,6 +64,7 @@ pub fn stage(
     cancel: &AtomicBool,
     say: &dyn Fn(String),
     reshape: bool,
+    card: Option<&gpu::Matcher>,
     emit: &dyn Fn(u32, Arc<Scan>),
 ) -> Result<(), Stop> {
     // grey planes: made once per run, not once per tap; a reshaped scan gets a new one
@@ -78,12 +80,12 @@ pub fn stage(
         let mut reach = 0;
         let mut fine = 0;
         let size = |fine: i64| if fine == 0 { PX.t } else { fine };
-        let mut now = measure::measure(b, head, &greys, size(fine), reach, cancel)?;
+        let mut now = measure::measure(b, head, &greys, size(fine), reach, card, cancel)?;
         if now.n < 6 {
             // sparse line work: smaller blocks
             for t in [64, 48] {
                 fine = t;
-                let alt = measure::measure(b, head, &greys, size(fine), reach, cancel)?;
+                let alt = measure::measure(b, head, &greys, size(fine), reach, card, cancel)?;
                 if alt.n >= 6 {
                     now = alt;
                     break;
@@ -103,7 +105,7 @@ pub fn stage(
             let pose = (b.x, b.y, b.rot);
             let r = rigid::seam_rigid(b, &now.m);
             rigid::apply(b, &r);
-            let next = match measure::measure(b, head, &greys, size(fine), reach, cancel) {
+            let next = match measure::measure(b, head, &greys, size(fine), reach, card, cancel) {
                 Ok(next) => next,
                 Err(stop) => {
                     (b.x, b.y, b.rot) = pose; // the unmeasured move is taken back
@@ -125,7 +127,7 @@ pub fn stage(
         let mut stopped: Result<(), Stop> = Ok(());
         if reshape && now.p90 > PX.warp_above {
             if let Some(base) = images.get(&b.id) {
-                let job = reshape::Job { b: &*b, head: &*head, base: &**base, size: size(fine), cancel };
+                let job = reshape::Job { b: &*b, head: &*head, base: &**base, size: size(fine), card, cancel };
                 let mut best = None;
                 stopped = reshape::rounds(&job, &mut greys, &mut now, &mut reach, say, &name, &mut best);
                 if let Some(data) = best {

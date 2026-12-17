@@ -9,6 +9,7 @@ use super::gpu::{self, Gpu};
 use super::gray::Cache;
 use super::search::{self, Anchor, Candidate, Window};
 use super::{long_side, polish, Params, Pose};
+use crate::seams;
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
 
@@ -27,6 +28,10 @@ pub struct Run<'a> {
     /// The graphics card, while it is wanted and has not failed.
     pub gpu: Option<Gpu>,
     pub searched: Searched,
+    /// The graphics card for the seam matching.
+    pub seams: Option<seams::gpu::Matcher>,
+    /// Time spent fitting seams.
+    pub seam_time: Duration,
 }
 
 /// How long the searches of a run took and who did them.

@@ -30,7 +30,7 @@ pub enum Stop {
 }
 
 /// Runs `work` and returns the first error the card reported for it.
-fn checked<T>(device: &wgpu::Device, work: impl FnOnce() -> T) -> (T, Option<String>) {
+pub fn checked<T>(device: &wgpu::Device, work: impl FnOnce() -> T) -> (T, Option<String>) {
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);

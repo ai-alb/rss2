@@ -1,12 +1,14 @@
 //! Measures the seam: offsets of many blocks, then the outlier filter (html `pxMeasure` 4236,
-//! `pxMatchCpu` 4245, `pxSummary` 4280). CPU only: the matcher of `block.rs` on threads.
+//! `pxMatchCpu` 4245, `pxSummary` 4280). Blocks and windows are made on threads; they are matched on the
+//! graphics card (`gpu.rs`) when there is one, else by `block.rs` on the same threads.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use super::block::{self, Block, Grey};
+use super::block::{self, Block, Grey, Match};
+use super::gpu::{Matcher, BATCH};
 use super::{Stop, PX};
 use crate::model::piece::Piece;
 
@@ -44,6 +46,7 @@ pub fn measure(
     scans: &HashMap<u32, Arc<Grey>>,
     t: i64,
     reach: i64,
+    card: Option<&Matcher>,
     cancel: &AtomicBool,
 ) -> Result<Seam, Stop> {
     let blocks = block::blocks(b, anchors, t);
@@ -65,15 +68,81 @@ pub fn measure(
         }
     }
     let keep = (textured.len() as f64 / PX.max_blocks as f64).max(1.0);
-    let mut picked: Vec<(Block, Vec<f64>)> = Vec::new();
+    let mut picked: Vec<Block> = Vec::new();
     let mut n = 0.0;
     while (n as usize) < textured.len() {
-        let blk = textured[n as usize];
-        picked.push((blk, block::template(sb, blk.x, blk.y, tt)));
+        picked.push(textured[n as usize]);
         n += keep;
     }
+    // block and window of pick `i`, the same for both matchers
+    let pair = |i: usize| {
+        let blk = picked[i];
+        (block::template(sb, blk.x, blk.y, tt), block::window(&sa[blk.anchor], &blk, r, s))
+    };
+    let hit = |i: usize, m: Match| {
+        let (blk, half) = (picked[i], t as f64 / 2.0);
+        Hit { x: blk.x as f64 + half, y: blk.y as f64 + half, dx: m.dx, dy: m.dy, w: m.score * m.score }
+    };
+    if let Some(card) = card.filter(|c| c.usable()) {
+        match on_card(card, picked.len(), tt, rr, cancel, &pair) {
+            Ok(found) => {
+                let hits: Vec<Hit> = found.into_iter().enumerate().filter_map(|(i, m)| m.map(|m| hit(i, m))).collect();
+                // html: no check point at all in a seam with many candidates is looked at again on the processor
+                if !hits.is_empty() || picked.len() < 12 {
+                    return Ok(summary(hits));
+                }
+            }
+            Err(Failure::Cancelled) => return Err(Stop),
+            Err(Failure::Card(why)) => *card.failed.borrow_mut() = Some(why),
+        }
+    }
+    let found = on_threads(picked.len(), cancel, |i| {
+        let (tpl, win) = pair(i);
+        block::match_block(&tpl, &win, tt, rr).map(|m| hit(i, m))
+    })?;
+    Ok(summary(found.into_iter().flatten().collect()))
+}
+
+enum Failure {
+    Cancelled,
+    Card(String),
+}
+
+/// All picks on the card, batch by batch. The first blocks of a run are matched on the processor too;
+/// a card that disagrees is not used (html self-test, 0.03 px).
+fn on_card(
+    card: &Matcher,
+    count: usize,
+    t: usize,
+    r: usize,
+    cancel: &AtomicBool,
+    pair: &(dyn Fn(usize) -> (Vec<f64>, Vec<f64>) + Sync),
+) -> Result<Vec<Option<Match>>, Failure> {
+    let mut found = Vec::with_capacity(count);
+    for first in (0..count).step_by(BATCH) {
+        let pairs = on_threads(BATCH.min(count - first), cancel, |i| pair(first + i)).map_err(|_| Failure::Cancelled)?;
+        let out = card.run(&pairs, t, r).map_err(Failure::Card)?;
+        if !card.trusted.get() {
+            let mut compared = false;
+            for ((tpl, win), got) in pairs.iter().zip(&out).take(6) {
+                match (block::match_block(tpl, win, t, r), got) {
+                    (None, None) => {}
+                    (Some(a), Some(b)) if (a.dx - b.dx).abs() <= 0.03 && (a.dy - b.dy).abs() <= 0.03 => compared = true,
+                    _ => return Err(Failure::Card("its block matching differs from the processor's".to_string())),
+                }
+            }
+            card.trusted.set(compared);
+        }
+        card.batches.set(card.batches.get() + 1);
+        found.extend(out);
+    }
+    Ok(found)
+}
+
+/// `work(0..count)` on all cores but one, results in index order.
+fn on_threads<T: Send>(count: usize, cancel: &AtomicBool, work: impl Fn(usize) -> T + Sync) -> Result<Vec<T>, Stop> {
     let next = AtomicUsize::new(0);
-    let found: Mutex<Vec<(usize, Hit)>> = Mutex::new(Vec::new());
+    let found: Mutex<Vec<(usize, T)>> = Mutex::new(Vec::new());
     let threads = thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1)).clamp(1, 12);
     thread::scope(|sc| {
         for _ in 0..threads {
@@ -81,15 +150,10 @@ pub fn measure(
                 let mut mine = Vec::new();
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= picked.len() || cancel.load(Ordering::Relaxed) {
+                    if i >= count || cancel.load(Ordering::Relaxed) {
                         break;
                     }
-                    let (blk, tpl) = &picked[i];
-                    let win = block::window(&sa[blk.anchor], blk, r, s);
-                    if let Some(m) = block::match_block(tpl, &win, tt, rr) {
-                        let half = t as f64 / 2.0;
-                        mine.push((i, Hit { x: blk.x as f64 + half, y: blk.y as f64 + half, dx: m.dx, dy: m.dy, w: m.score * m.score }));
-                    }
+                    mine.push((i, work(i)));
                 }
                 if let Ok(mut sink) = found.lock() {
                     sink.append(&mut mine);
@@ -100,9 +164,9 @@ pub fn measure(
     if cancel.load(Ordering::Relaxed) {
         return Err(Stop);
     }
-    let mut hits = found.into_inner().unwrap_or_default();
-    hits.sort_by_key(|&(i, _)| i);
-    Ok(summary(hits.into_iter().map(|(_, h)| h).collect()))
+    let mut found = found.into_inner().unwrap_or_default();
+    found.sort_by_key(|&(i, _)| i);
+    Ok(found.into_iter().map(|(_, v)| v).collect())
 }
 
 /// Drops blocks that disagree with their neighbours (repeated letters, creases), then the statistics.

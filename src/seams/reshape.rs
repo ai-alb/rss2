@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::block::Grey;
 use super::field::{self, Field};
+use super::gpu::Matcher;
 use super::measure::{self, Seam};
 use super::{better, reach_of, warp, Stop, PX};
 use crate::io::decode::Scan;
@@ -21,6 +22,7 @@ pub struct Job<'a> {
     pub base: &'a Scan,
     /// Block size the seam is measured with.
     pub size: i64,
+    pub card: Option<&'a Matcher>,
     pub cancel: &'a AtomicBool,
 }
 
@@ -62,7 +64,7 @@ pub fn rounds(
             let trial = field::compose(total.as_ref(), step);
             let data = warp::warp(job.base, &trial, job.cancel)?;
             greys.insert(job.b.id, Arc::new(Grey::raw(job.base.w, job.base.h, job.base.channels, &data)));
-            let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.cancel) {
+            let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.card, job.cancel) {
                 Ok(next) => next,
                 Err(stop) => {
                     restore(greys, job.b.id, &accepted_grey);
