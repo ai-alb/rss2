@@ -98,7 +98,7 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
 /// A drop-down in `rect` that sets `current` to one of the options.
 pub(super) fn choose<T: Copy + PartialEq>(ui: &mut egui::Ui, rect: Rect, id: &str, current: &mut T, options: &[(T, &str)]) {
     let at = options.iter().position(|(v, _)| *v == *current);
-    if let Some(i) = at.and_then(|at| super::wheel::cycle(ui, rect, ui.id().with(("cycle", id)), at, options.len())) {
+    if let Some(i) = at.and_then(|at| super::wheel::cycle(ui, rect, ui.scope_id().with(("cycle", id)), at, options.len())) {
         *current = options[i].0;
     }
     let shown = options.iter().find(|(v, _)| *v == *current).map_or("", |(_, name)| *name);

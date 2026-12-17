@@ -63,7 +63,7 @@ fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
 
 /// Html `#drop`: dashed frame 10 px inside the stage, tinted fill, text in the middle.
 fn drop_overlay(ctx: &egui::Context, area: Rect) {
-    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop overlay"));
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop overlay"));
     let painter = ctx.layer_painter(layer);
     let r = area.shrink(10.0);
     // html: 16 % accent over rgba(14, 17, 22, .7)

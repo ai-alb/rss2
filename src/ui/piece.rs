@@ -197,7 +197,7 @@ pub(super) fn labelled(ui: &mut egui::Ui, labels: &[&str]) -> Vec<Rect> {
 /// Drop-down of 1..=`count`; returns the chosen index.
 fn pick(ui: &mut egui::Ui, rect: Rect, id: &str, current: usize, count: usize) -> usize {
     let mut chosen = current;
-    if let Some(i) = wheel::cycle(ui, rect, ui.id().with(("cycle", id)), current, count) {
+    if let Some(i) = wheel::cycle(ui, rect, ui.scope_id().with(("cycle", id)), current, count) {
         chosen = i;
     }
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
@@ -229,7 +229,7 @@ pub(super) enum Wheel {
 
 pub(super) fn number_with(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize, speed: f64, wheel: Wheel) -> Option<f64> {
     let scale = 10f64.powi(decimals as i32);
-    let id = ui.id().with(("wheel", (rect.min.x * 10.0) as i32, (rect.min.y * 10.0) as i32));
+    let id = ui.scope_id().with(("wheel", (rect.min.x * 10.0) as i32, (rect.min.y * 10.0) as i32));
     let stepped = match wheel {
         Wheel::Step(step) => wheel::tick(ui, rect, id).map(|(dir, shift)| value - f64::from(dir) * step * if shift { 10.0 } else { 1.0 }),
         Wheel::Fast => Some(wheel::fast_steps(ui, rect, id)).filter(|n| *n != 0).map(|n| value + n as f64),

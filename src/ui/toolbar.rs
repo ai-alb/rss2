@@ -89,7 +89,7 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
             .response
             .on_hover_text(tip);
         let at = MODES.iter().position(|m| *m == *mode).unwrap_or(0);
-        if let Some(i) = super::wheel::cycle(ui, combo.rect, egui::Id::new("display mode wheel"), at, MODES.len()) {
+        if let Some(i) = super::wheel::cycle(ui, combo.rect, egui::Id::unique("display mode wheel"), at, MODES.len()) {
             *mode = MODES[i];
         }
     });
