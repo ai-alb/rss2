@@ -2,6 +2,7 @@
 //! band, so no buffer and no submit gets large.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::Instant;
 
 use eframe::wgpu;
@@ -104,17 +105,30 @@ impl Matcher {
         let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
         let (top, bottom) = (y0.saturating_sub(reach), h.min(y0 + n + reach));
         let mut src = vec![0u8; (bottom - top) * w * 4];
-        for (to, from) in src.chunks_exact_mut(4).zip(s.data[top * w * ch..bottom * w * ch].chunks_exact(ch)) {
-            to[..ch].copy_from_slice(from);
-        }
+        convert(&mut src, 4, &s.data[top * w * ch..bottom * w * ch], ch, |to, from| to[..ch].copy_from_slice(from));
         let params: Vec<u8> =
             [w as i32, h as i32, G as i32, nx as i32, y0 as i32, n as i32, top as i32, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
         let (params, src) = (self.upload(&params), self.upload(&src));
         let groups = (w.div_ceil(8) as u32, n.div_ceil(8) as u32);
         let result = self.compute(&self.warp_pipe, &[&params, field, &src], (w * n * 4) as u64, groups).map_err(Stop::Failed)?;
-        for (to, from) in out.chunks_exact_mut(ch).zip(result.chunks_exact(4)) {
-            to.copy_from_slice(&from[..ch]);
-        }
+        convert(out, ch, &result, 4, |to, from| to.copy_from_slice(&from[..ch]));
         Ok(())
     }
+}
+
+/// `copy(to, from)` for each pixel pair: `dst` has `dn` bytes per pixel, `src` has `sn`. Runs of pixels are
+/// shared out over the cores (a band is millions of pixels).
+fn convert(dst: &mut [u8], dn: usize, src: &[u8], sn: usize, copy: impl Fn(&mut [u8], &[u8]) + Sync) {
+    let count = (dst.len() / dn).min(src.len() / sn);
+    let per = count.div_ceil(threads()).max(1);
+    thread::scope(|scope| {
+        for (to, from) in dst.chunks_mut(per * dn).zip(src.chunks(per * sn)) {
+            let copy = &copy;
+            scope.spawn(move || {
+                for (t, f) in to.chunks_exact_mut(dn).zip(from.chunks_exact(sn)) {
+                    copy(t, f);
+                }
+            });
+        }
+    });
 }

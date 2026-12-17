@@ -25,8 +25,10 @@ impl Cache {
     /// The cropped piece scaled by `f` (at most 1), white background, html luma formula.
     pub fn gray(&mut self, p: &Piece, scan: &Scan, f: f64) -> Arc<Gray> {
         let made = self.plain.entry((p.id, f.to_bits())).or_insert_with(|| {
+            let began = std::time::Instant::now();
             let data = pixels::piece_data(p, scan, f);
             let a = data.d.chunks_exact(3).map(|c| ((u32::from(c[0]) * 77 + u32::from(c[1]) * 150 + u32::from(c[2]) * 29) >> 8) as u8).collect();
+            crate::diag::add(crate::diag::Slot::Copies, began.elapsed());
             Arc::new(Gray { a, w: data.w, h: data.h })
         });
         Arc::clone(made)

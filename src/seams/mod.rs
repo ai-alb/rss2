@@ -69,8 +69,11 @@ pub fn stage(
     emit: &dyn Fn(u32, Arc<Scan>),
 ) -> Result<(), Stop> {
     // grey planes: made once per run, not once per tap; a reshaped scan gets a new one
+    let planes = std::time::Instant::now();
     let mut greys: HashMap<u32, Arc<Grey>> = list.iter().filter_map(|p| images.get(&p.id).map(|s| (p.id, Arc::new(Grey::new(s))))).collect();
-    for i in 1..list.len() {
+    crate::diag::add(crate::diag::Slot::Planes, planes.elapsed());
+    let total = list.len();
+    for i in 1..total {
         if only.is_some_and(|o| o != i) {
             continue;
         }
@@ -128,7 +131,7 @@ pub fn stage(
         let mut stopped: Result<(), Stop> = Ok(());
         if reshape && now.p90 > PX.warp_above {
             if let Some(base) = images.get(&b.id) {
-                let job = reshape::Job { b: &*b, head: &*head, base: &**base, size: size(fine), card, cancel };
+                let job = reshape::Job { b: &*b, head: &*head, base: &**base, size: size(fine), card, cancel, last: i + 1 == total };
                 let mut best = None;
                 let started = std::time::Instant::now();
                 stopped = reshape::rounds(&job, &mut greys, &mut now, &mut reach, say, &name, &mut best);

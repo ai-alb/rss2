@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::thread;
 
 use super::orient::orient;
 use crate::io::decode::Scan;
@@ -51,7 +52,27 @@ fn sample(pic: &Thumb, x: f64, y: f64, area: [usize; 4]) -> u8 {
     ((mix(0) * 77 + mix(1) * 150 + mix(2) * 29) >> 8) as u8
 }
 
-/// The listed pieces drawn at their places on white, later ones on top. `None` for fewer than two.
+/// One piece as it is drawn into the assembled picture.
+struct Drawn<'a> {
+    pic: &'a Thumb,
+    /// The cropped part in preview pixels: left, top, width, height.
+    at: (f64, f64, f64, f64),
+    inside: [usize; 4],
+    /// The cropped part in image pixels: width, height.
+    size: (f64, f64),
+    sin: f64,
+    cos: f64,
+    /// Centre of the piece in the layout.
+    x: f64,
+    y: f64,
+    /// Output rows and columns its box can cover, `from..to`.
+    rows: (usize, usize),
+    cols: (usize, usize),
+}
+
+/// The listed pieces drawn at their places on white, later ones on top. `None` for fewer than two. The
+/// rows are shared out over the cores; each band draws the pieces in the same order, so the picture is the
+/// one a single pass makes.
 fn assemble(pieces: &[Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) -> Option<Sheetlet> {
     if list.len() < 2 {
         return None;
@@ -59,7 +80,7 @@ fn assemble(pieces: &[Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) 
     let b = bounds(pieces, list)?;
     let k = (LONG / b.w().max(b.h()).max(1.0)).min(1.0);
     let (w, h) = (((b.w() * k).ceil() as usize).max(8), ((b.h() * k).ceil() as usize).max(8));
-    let mut luma = vec![255u8; w * h];
+    let mut drawn: Vec<Drawn> = Vec::with_capacity(list.len());
     for &i in list {
         let p = &pieces[i];
         let Some(scan) = images.get(&p.id) else {
@@ -83,17 +104,43 @@ fn assemble(pieces: &[Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) 
             continue;
         };
         let px = |v: f64, min: f64, len: usize| (((v - min) * k).floor().max(0.0) as usize).min(len);
-        for oy in px(area.min_y, b.min_y, h)..(px(area.max_y, b.min_y, h) + 1).min(h) {
-            for ox in px(area.min_x, b.min_x, w)..(px(area.max_x, b.min_x, w) + 1).min(w) {
-                let (dx, dy) = (b.min_x + (ox as f64 + 0.5) / k - p.x, b.min_y + (oy as f64 + 0.5) / k - p.y);
-                let (u, v) = ((cos * dx + sin * dy) / cw + 0.5, (-sin * dx + cos * dy) / ch + 0.5);
-                if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
-                    continue;
-                }
-                luma[oy * w + ox] = sample(pic, left + u * rw, top + v * rh, inside);
-            }
-        }
+        drawn.push(Drawn {
+            pic,
+            at: (left, top, rw, rh),
+            inside,
+            size: (cw, ch),
+            sin,
+            cos,
+            x: p.x,
+            y: p.y,
+            rows: (px(area.min_y, b.min_y, h), (px(area.max_y, b.min_y, h) + 1).min(h)),
+            cols: (px(area.min_x, b.min_x, w), (px(area.max_x, b.min_x, w) + 1).min(w)),
+        });
     }
+    let mut luma = vec![255u8; w * h];
+    let (min_x, min_y) = (b.min_x, b.min_y);
+    let band = h.div_ceil(thread::available_parallelism().map_or(2, usize::from)).max(1);
+    thread::scope(|scope| {
+        for (n, part) in luma.chunks_mut(band * w).enumerate() {
+            let drawn = &drawn;
+            scope.spawn(move || {
+                let first = n * band;
+                let last = first + part.len() / w;
+                for d in drawn {
+                    for oy in d.rows.0.max(first)..d.rows.1.min(last) {
+                        for ox in d.cols.0..d.cols.1 {
+                            let (dx, dy) = (min_x + (ox as f64 + 0.5) / k - d.x, min_y + (oy as f64 + 0.5) / k - d.y);
+                            let (u, v) = ((d.cos * dx + d.sin * dy) / d.size.0 + 0.5, (-d.sin * dx + d.cos * dy) / d.size.1 + 0.5);
+                            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                                continue;
+                            }
+                            part[(oy - first) * w + ox] = sample(d.pic, d.at.0 + u * d.at.2, d.at.1 + v * d.at.3, d.inside);
+                        }
+                    }
+                }
+            });
+        }
+    });
     Some(Sheetlet { w, h, luma })
 }
 

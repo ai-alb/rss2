@@ -26,9 +26,17 @@ pub enum Slot {
     Fit,
     /// Making the reshaped scan's preview.
     Settle,
+    /// The last full redraw of a reshaped scan (part of `Redraw`).
+    Final,
+    /// Grey planes of the scans at the start of the seam fit.
+    Planes,
+    /// Grey copies of the pieces for the alignment search and polish.
+    Copies,
+    /// The upside-down check of the finished layout.
+    Flip,
 }
 
-static NANOS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
+static NANOS: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
 static CALLS: AtomicU64 = AtomicU64::new(0);
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -75,6 +83,16 @@ pub fn take() -> Vec<String> {
             secs(Slot::Summary),
             secs(Slot::Fit),
             secs(Slot::Settle)
+        ));
+    }
+    let other = [Slot::Copies, Slot::Planes, Slot::Final, Slot::Flip];
+    if other.iter().any(|&slot| NANOS[slot as usize].load(Relaxed) > 0) {
+        lines.push(format!(
+            "Other parts: grey copies for align {:.2} s, seam grey planes {:.2} s, final redraw {:.2} s (inside redraw), flip check {:.2} s",
+            secs(Slot::Copies),
+            secs(Slot::Planes),
+            secs(Slot::Final),
+            secs(Slot::Flip)
         ));
     }
     if let Ok(mut notes) = NOTES.lock() {

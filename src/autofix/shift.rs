@@ -1,5 +1,7 @@
 //! Best shift between two match maps (html `afRaw`, `afBestShift`, 3021-3068).
 
+use std::sync::{Arc, Mutex, OnceLock};
+
 use super::fft::Fft;
 
 pub const MAX_STRIP: f64 = 0.5;
@@ -16,7 +18,12 @@ pub struct Mask {
     sum: Vec<f64>,
     squares: Vec<f64>,
     variance: f64,
+    /// Spectra made so far, one per transform side: the same map is matched against several others.
+    spectra: Mutex<Vec<(usize, Arc<OnceLock<Spectrum>>)>>,
 }
+
+/// Real and imaginary parts of a map's transform.
+type Spectrum = Arc<(Vec<f64>, Vec<f64>)>;
 
 /// Score (0..1) and where B's top-left lies in A's map.
 #[derive(Clone, Copy, Default)]
@@ -52,18 +59,33 @@ impl Mask {
         let n = (w * h) as f64;
         let (t1, t2) = (area(&sum, w, 0, 0, w, h), area(&squares, w, 0, 0, w, h));
         let variance = ((t2 - t1 * t1 / n) / n).max(1e-9);
-        Self { w, h, values, sum, squares, variance }
+        Self { w, h, values, sum, squares, variance, spectra: Mutex::new(Vec::new()) }
     }
 
-    fn spectrum(&self, fft: &Fft, n: usize) -> (Vec<f64>, Vec<f64>) {
-        let (mut re, mut im) = (vec![0.0; n * n], vec![0.0; n * n]);
-        for (y, row) in self.values.chunks(self.w).enumerate() {
-            for (x, &v) in row.iter().enumerate() {
-                re[y * n + x] = f64::from(v);
+    /// The transform of the map on an `n` x `n` square, made once per `n` (the same numbers as making it
+    /// each time). Threads that ask for the same one wait for the first.
+    fn spectrum(&self, fft: &Fft, n: usize) -> Spectrum {
+        let slot = match self.spectra.lock() {
+            Ok(mut kept) => match kept.iter().find(|(side, _)| *side == n) {
+                Some((_, slot)) => Arc::clone(slot),
+                None => {
+                    let slot = Arc::new(OnceLock::new());
+                    kept.push((n, Arc::clone(&slot)));
+                    slot
+                }
+            },
+            Err(_) => Arc::new(OnceLock::new()),
+        };
+        Arc::clone(slot.get_or_init(|| {
+            let (mut re, mut im) = (vec![0.0; n * n], vec![0.0; n * n]);
+            for (y, row) in self.values.chunks(self.w).enumerate() {
+                for (x, &v) in row.iter().enumerate() {
+                    re[y * n + x] = f64::from(v);
+                }
             }
-        }
-        fft.square(&mut re, &mut im, false, self.h);
-        (re, im)
+            fft.square(&mut re, &mut im, false, self.h);
+            Arc::new((re, im))
+        }))
     }
 }
 
@@ -74,12 +96,14 @@ pub fn raw(a: &Mask, bs: &[&Mask]) -> (usize, Vec<Vec<f64>>) {
     let bh = bs.iter().map(|b| b.h).max().unwrap_or(0);
     let n = (a.w + bw).max(a.h + bh).next_power_of_two();
     let fft = Fft::new(n);
-    let (ar, ai) = a.spectrum(&fft, n);
+    let spectrum_a = a.spectrum(&fft, n);
+    let (ar, ai) = (&spectrum_a.0, &spectrum_a.1);
     let mut out = Vec::with_capacity(bs.len());
     for pair in bs.chunks(2) {
         let (mut re, mut im) = (vec![0.0; n * n], vec![0.0; n * n]);
         for (k, b) in pair.iter().enumerate() {
-            let (br, bi) = b.spectrum(&fft, n);
+            let spectrum_b = b.spectrum(&fft, n);
+            let (br, bi) = (&spectrum_b.0, &spectrum_b.1);
             for i in 0..n * n {
                 let (pr, pi) = (ar[i] * br[i] + ai[i] * bi[i], ai[i] * br[i] - ar[i] * bi[i]);
                 if k == 0 {

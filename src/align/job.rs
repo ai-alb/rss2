@@ -272,7 +272,9 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
             p.recrop(cut);
         }
     }
+    let flipped = Instant::now();
     let turned = visible.len() >= 4 && flip::upside_down(&visible, run.images) && flip::turn_around(&mut visible);
+    crate::diag::add(crate::diag::Slot::Flip, flipped.elapsed());
     send(Event::Settled { pieces: visible, turned });
     Ok(())
 }

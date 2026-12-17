@@ -24,11 +24,13 @@ pub struct Job<'a> {
     pub size: i64,
     pub card: Option<&'a Matcher>,
     pub cancel: &'a AtomicBool,
+    /// The last piece of the run: no later piece measures against it, so its grey plane is not made again.
+    pub last: bool,
 }
 
 /// Runs the trial rounds, then redraws the whole scan once with the accepted field: the trials redraw
-/// only what the seam blocks read. `greys[b.id]` and `best` are whole again on return, also after a
-/// cancel.
+/// only what the seam blocks read. `best` is whole on return, also after a cancel; so is `greys[b.id]`,
+/// unless `job.last` (nothing reads it after that).
 pub fn rounds(
     job: &Job,
     greys: &mut HashMap<u32, Arc<Grey>>,
@@ -45,8 +47,11 @@ pub fn rounds(
         let go = AtomicBool::new(false);
         let began = std::time::Instant::now();
         let data = warp::warp(job.base, &field, job.card, &go)?;
-        greys.insert(job.b.id, Arc::new(Grey::raw(job.base.w, job.base.h, job.base.channels, &data)));
+        if !job.last {
+            greys.insert(job.b.id, Arc::new(Grey::raw(job.base.w, job.base.h, job.base.channels, &data)));
+        }
         crate::diag::add(crate::diag::Slot::Redraw, began.elapsed());
+        crate::diag::add(crate::diag::Slot::Final, began.elapsed());
         *best = Some(data);
     }
     ended

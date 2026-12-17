@@ -253,16 +253,25 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
         for &k in &list {
             out.turns[k] = relative[k].map(|t| (up + t) % 360);
         }
-        // places: match each piece with its parent again at the final turns
-        for &k in &list {
-            let Some((p, edge)) = parent[k] else { continue };
-            if nodes[k].fixed || edge.weak {
-                continue;
-            }
-            let (Some(tp), Some(tk)) = (out.turns[p], out.turns[k]) else { continue };
+        // places: match each piece with its parent again at the final turns; the matches stand alone, so
+        // they run side by side and their results are taken in list order
+        let jobs: Vec<(usize, usize, u32, u32, f64)> = list
+            .iter()
+            .filter_map(|&k| {
+                let (p, edge) = parent[k]?;
+                if nodes[k].fixed || edge.weak {
+                    return None;
+                }
+                Some((k, p, out.turns[p]?, out.turns[k]?, edge.strip))
+            })
+            .collect();
+        let found = crate::par::map(jobs.len(), |j| {
+            let (k, p, tp, tk, strip) = jobs[j];
             let (base, other) = (maps.get(nodes, p, tp), maps.get(nodes, k, tk));
             let (n, corr) = shift::raw(base, &[other]);
-            let found = shift::best(base, other, n, &corr[0], edge.strip);
+            shift::best(base, other, n, &corr[0], strip)
+        });
+        for (&(k, p, ..), found) in jobs.iter().zip(found) {
             if found.v > 0.0 {
                 out.places.push(Place { node: k, parent: p, x: found.x, y: found.y });
             }
