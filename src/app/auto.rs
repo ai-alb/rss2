@@ -62,7 +62,11 @@ impl App {
 
     /// "Turn layout 180°" (html `turnLayout180`, 4573).
     pub(super) fn turn_layout(&mut self) {
-        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+        if self.loader.busy() {
+            self.say("Still loading the previous scans...", Tone::Plain);
+            return;
+        }
+        if self.aligner.busy() || self.canvas.dragging() {
             return;
         }
         if !self.sheet.pieces.iter().any(|p| p.visible) {
@@ -79,7 +83,11 @@ impl App {
 
     /// "Turn the whole image": every visible piece about the middle of the layout (design D18).
     pub(super) fn turn_all(&mut self, degrees: f64) {
-        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+        if self.loader.busy() {
+            self.say("Still loading the previous scans...", Tone::Plain);
+            return;
+        }
+        if self.aligner.busy() || self.canvas.dragging() {
             return;
         }
         if !self.sheet.turn_all(degrees) {
@@ -95,7 +103,11 @@ impl App {
 
     /// "Straighten": turns the whole image upright by its own lines (design D22).
     pub(super) fn straighten(&mut self) {
-        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+        if self.loader.busy() {
+            self.say("Still loading the previous scans...", Tone::Plain);
+            return;
+        }
+        if self.aligner.busy() || self.canvas.dragging() {
             return;
         }
         match finish::upright(&self.sheet.pieces, &self.sheet.images) {

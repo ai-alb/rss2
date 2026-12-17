@@ -199,6 +199,7 @@ impl App {
             Action::RemoveAll => {
                 // files still decoding would be added right after the wipe
                 if self.loader.busy() {
+                    self.say("Still loading the previous scans...", Tone::Plain);
                     return;
                 }
                 if self.sheet.pieces.is_empty() {
