@@ -20,7 +20,8 @@ pub fn from_per_metre(ppm: u32) -> Option<f64> {
 
 /// From a JPEG file: the JFIF header first, else the raw EXIF block (it starts at the TIFF header).
 pub fn jpeg(bytes: &[u8], exif: Option<&[u8]>) -> Option<f64> {
-    jfif(bytes).or_else(|| exif.and_then(tiff)).and_then(usable)
+    // a placeholder in the JFIF header (72, 96) must not hide the scanner's value in the EXIF block
+    jfif(bytes).and_then(usable).or_else(|| exif.and_then(tiff).and_then(usable))
 }
 
 fn jfif(bytes: &[u8]) -> Option<f64> {

@@ -116,7 +116,7 @@ impl App {
     }
 
     /// The DPI field follows the first scan that states a resolution.
-    fn dpi_from_scans(&mut self) {
+    pub(super) fn dpi_from_scans(&mut self) {
         let dpi = self.sheet.pieces.iter().find_map(|p| self.sheet.images.get(&p.id)?.dpi);
         self.sidebar.export.take_dpi(dpi);
     }

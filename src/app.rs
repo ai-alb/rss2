@@ -84,6 +84,7 @@ impl App {
         }
         self.canvas.set_cropping(false);
         if let Some(label) = self.sheet.undo() {
+            self.dpi_from_scans();
             self.say(format!("Undid {label}."), Tone::Ok);
         }
     }
@@ -99,6 +100,7 @@ impl App {
         }
         self.canvas.set_cropping(false);
         if let Some(label) = self.sheet.redo() {
+            self.dpi_from_scans();
             self.say(format!("Redid {label}."), Tone::Ok);
         }
     }
@@ -120,7 +122,10 @@ impl App {
                 }
             }
             PieceAction::Visible(visible) => self.sheet.set_visible(id, visible),
-            PieceAction::Remove => self.sheet.remove(id),
+            PieceAction::Remove => {
+                self.sheet.remove(id);
+                self.dpi_from_scans();
+            }
             PieceAction::CropMode => self.canvas.set_cropping(!self.canvas.cropping),
             PieceAction::CropReset => self.sheet.reset_crop(id),
             PieceAction::CropAll => {
