@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 
+use super::gpu::{self, Gpu};
 use super::gray::Gray;
 use super::Pose;
 use crate::model::piece::Piece;
@@ -38,8 +39,8 @@ impl Anchor {
 /// Points of the moving piece, in its own frame, with their grey value.
 pub struct Samples {
     pub u: Vec<f32>,
-    v: Vec<f32>,
-    g: Vec<u8>,
+    pub v: Vec<f32>,
+    pub g: Vec<u8>,
     /// How many samples the whole piece would give at this stride.
     pub piece_n: f64,
 }
@@ -286,6 +287,13 @@ pub fn run(w: &Window, grid: bool, cancel: &AtomicBool) -> Option<(Candidate, Op
         return None;
     }
     results.sort_by_key(|&(at, _)| at);
+    Some(merge(w, grid, m, &tasks, results))
+}
+
+/// Puts the bands together, in task order.
+fn merge(w: &Window, grid: bool, m: i64, tasks: &[Task], results: Vec<(usize, Done)>) -> (Candidate, Option<Grid>) {
+    let side = 2 * m + 1;
+    let nothing = Candidate { pose: w.centre, score: -9.0 };
     let cells = (side * side) as usize;
     let mut map = grid.then(|| Grid { score: vec![-9.0; cells], th: vec![0.0; cells], m });
     let mut best = nothing;
@@ -303,7 +311,59 @@ pub fn run(w: &Window, grid: bool, cancel: &AtomicBool) -> Option<(Candidate, Op
             }
         }
     }
-    Some((best, map))
+    (best, map)
+}
+
+/// The score from the sums of one candidate: the same rules as the end of `Buffer::score`.
+fn from_sums(sums: &[f32], min_n: f64, ref_n: f64) -> f64 {
+    let n = f64::from(sums[0]);
+    if n < min_n || n <= 0.0 {
+        return -2.0;
+    }
+    let (sa, sb) = (f64::from(sums[1]), f64::from(sums[2]));
+    let (var_a, var_b) = (f64::from(sums[3]) - sa * sa / n, f64::from(sums[4]) - sb * sb / n);
+    if var_a < 4.0 * n || var_b < 4.0 * n {
+        return -2.0;
+    }
+    let ncc = (f64::from(sums[5]) - sa * sb / n) / (var_a * var_b).sqrt();
+    ncc * (0.5 + 0.5 * (n / ref_n).min(1.0))
+}
+
+/// `run` on the graphics card. The winner is scored again on the processor; a card that disagrees
+/// is not used (html 2495).
+pub fn run_gpu(w: &Window, grid: bool, card: &Gpu, cancel: &AtomicBool) -> Result<(Candidate, Option<Grid>), gpu::Stop> {
+    let m = (w.window / w.step + 1e-9).floor() as i64;
+    let side = 2 * m + 1;
+    let sums = card.sums(w, m, cancel)?;
+    let tasks: Vec<Task> = w.angles.iter().map(|&da| Task { th: w.centre.th + da, y0: -m, y1: m }).collect();
+    let cells = (side * side) as usize;
+    let mut results = Vec::with_capacity(tasks.len());
+    for (at, (task, part)) in tasks.iter().zip(sums.chunks_exact(cells * 6)).enumerate() {
+        let mut done = Done { best: Candidate { pose: w.centre, score: -9.0 }, rows: Vec::new() };
+        for (cell, sums) in part.chunks_exact(6).enumerate() {
+            let (ix, iy) = (cell as i64 % side - m, cell as i64 / side - m);
+            let score = from_sums(sums, w.min_n, w.ref_n);
+            if grid {
+                done.rows.push(score);
+            }
+            if score > done.best.score {
+                let pose = Pose { x: w.centre.x + ix as f64 * w.step, y: w.centre.y + iy as f64 * w.step, th: task.th };
+                done.best = Candidate { pose, score };
+            }
+        }
+        results.push((at, done));
+    }
+    let (best, map) = merge(w, grid, m, &tasks, results);
+    if best.score > -2.0 {
+        let (dx, dy) = (best.pose.x - w.centre.x, best.pose.y - w.centre.y);
+        let mut buffer = Buffer::new(w.anchors.len(), w.samples.u.len());
+        buffer.prepare(w.samples, w.anchors, w.centre.x, w.centre.y, best.pose.th, 2.0 * m as f64 * w.step + 2.0);
+        let own = buffer.score(w.anchors, dx, dy, w.min_n, w.ref_n);
+        if !((own - best.score).abs() < 0.02) {
+            return Err(gpu::Stop::Failed(format!("its score {:.3} differs from the processor's {own:.3}", best.score)));
+        }
+    }
+    Ok((best, map))
 }
 
 /// The tilts to try: 0 first, then +step, -step, +2 step ... up to `range` (degrees in, radians out).

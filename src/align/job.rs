@@ -7,11 +7,12 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::thread;
 
-use eframe::egui;
+use eframe::{egui, wgpu};
 
+use super::gpu::Gpu;
 use super::gray::Cache;
 use super::joint::{solve, GLOBAL, LEVELS};
-use super::one::{Fail, Found, Run};
+use super::one::{Fail, Found, Run, Searched};
 use super::{near_anchors, overlap, Params};
 use crate::autofix::arrange::{self, Stop};
 use crate::autofix::flip;
@@ -43,6 +44,8 @@ pub enum Event {
     Reshaped { id: u32, scan: Arc<Scan> },
     /// A piece could not be placed.
     Failed(String),
+    /// Time of the searches, for the Align card. `gpu_error`: why the card was given up.
+    Searched { line: String, gpu_error: Option<String> },
     /// The run is over. `fit`: show the whole layout.
     Done { cancelled: bool, fit: bool },
 }
@@ -53,6 +56,12 @@ pub struct Aligner {
     cancel: Arc<AtomicBool>,
     /// The last `Working` line, shown in the Align card.
     pub doing: String,
+    /// The graphics card of the window, for the search.
+    pub card: Option<(wgpu::Device, wgpu::Queue)>,
+    /// The card has failed: it is not used again until the next start.
+    card_failed: bool,
+    /// "Search: 1.2 s, GPU" of the last run.
+    pub searched: String,
 }
 
 impl Aligner {
@@ -75,13 +84,17 @@ impl Aligner {
         self.cancel.store(false, Ordering::Relaxed);
         let cancel = Arc::clone(&self.cancel);
         let ctx = ctx.clone();
+        self.searched.clear();
+        let card = self.card.clone().filter(|_| params.gpu && !self.card_failed);
         thread::spawn(move || {
             let send = |event: Event| {
                 let _ = tx.send(event);
                 ctx.request_repaint();
             };
             let say = |text: String| send(Event::Working(text));
-            let mut run = Run { images: &images, params, cancel: &cancel, say: &say, cache: Cache::default(), no_polish: false };
+            let mut searched = Searched::default();
+            let gpu = card.and_then(|(device, queue)| Gpu::new(device, queue).map_err(|why| searched.gpu_error = Some(why)).ok());
+            let mut run = Run { images: &images, params, cancel: &cancel, say: &say, cache: Cache::default(), no_polish: false, gpu, searched };
             let fit = matches!(task, Task::All(_) | Task::Auto { align: true, .. });
             let result = match task {
                 Task::One(piece, others) => one(&mut run, *piece, &others, &send),
@@ -89,6 +102,17 @@ impl Aligner {
                 Task::Auto { pieces, targets, grid, align } => auto(&mut run, pieces, &targets, grid, align, &send),
             };
             let cancelled = result.is_err();
+            let Searched { time, on_gpu, on_cpu, gpu_error } = run.searched;
+            if on_gpu + on_cpu > 0 {
+                let who = match (on_gpu, on_cpu) {
+                    (_, 0) => "GPU",
+                    (0, _) => "CPU",
+                    _ => "GPU + CPU",
+                };
+                send(Event::Searched { line: format!("Search: {:.1} s, {who}", time.as_secs_f64()), gpu_error });
+            } else if gpu_error.is_some() {
+                send(Event::Searched { line: String::new(), gpu_error });
+            }
             send(Event::Done { cancelled, fit: fit && !cancelled });
         });
     }
@@ -102,6 +126,13 @@ impl Aligner {
         let mut finished = false;
         loop {
             match rx.try_recv() {
+                Ok(Event::Searched { line, gpu_error }) => {
+                    self.searched = line;
+                    if let Some(why) = gpu_error {
+                        self.card_failed = true;
+                        events.push(Event::Failed(format!("Graphics card search stopped, the processor is used: {why}")));
+                    }
+                }
                 Ok(event) => {
                     finished |= matches!(event, Event::Done { .. });
                     events.push(event);

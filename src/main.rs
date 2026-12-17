@@ -41,7 +41,11 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             ui::theme::apply(&cc.egui_ctx);
             view::gpu::install(cc);
-            Ok(Box::new(app::App::new()))
+            let mut app = app::App::new();
+            if let Some(state) = cc.wgpu_render_state.as_ref() {
+                app.use_card(state);
+            }
+            Ok(Box::new(app))
         }),
     )
 }

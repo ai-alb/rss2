@@ -44,6 +44,8 @@ pub struct Look<'a> {
     pub exporting: bool,
     /// What the running alignment is doing. While there is one, only the Align card takes input.
     pub aligning: Option<&'a str>,
+    /// Search time of the last alignment, empty before one.
+    pub searched: &'a str,
 }
 
 /// What the user asked for in the sidebar.
@@ -120,7 +122,7 @@ impl Sidebar {
                         if i == 0 {
                             scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
-                            align_card::body(ui, &mut self.align, sheet, look.aligning, &mut action);
+                            align_card::body(ui, &mut self.align, sheet, look.aligning, look.searched, &mut action);
                         } else {
                             export_card::body(ui, &mut self.export, sheet, look.exporting, &mut action);
                         }

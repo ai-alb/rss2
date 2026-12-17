@@ -13,7 +13,7 @@ use crate::model::sheet::Sheet;
 /// Html `#range`.
 const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Normal (\u{b1}20 %)"), (0.35, "Wide (\u{b1}35 %)")];
 
-pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option<&str>, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option<&str>, searched: &str, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
     if let Some(doing) = doing {
         ui.label(RichText::new(doing).size(11.2).color(theme::TEXT));
@@ -49,7 +49,12 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     ui.add(egui::Checkbox::new(&mut params.fast_start, "Fast start from the matching step")).on_hover_text(tip);
     let tip = "Auto-Fix & Align only, 3 or more pieces: skip the per-piece sub-pixel polish and the refine round; one joint sub-pixel solve over all pieces and all overlaps does that work instead. If the joint solve does not clearly improve the fit, the per-piece polish and refine run as before. Untick to compare.";
     ui.add(egui::Checkbox::new(&mut params.global, "Global sub-pixel solve (all pieces at once)")).on_hover_text(tip);
+    let tip = "Run the position and tilt search on the graphics card. If it is not available or gives a different answer in a quick self-test, the processor cores are used automatically.";
+    ui.add(egui::Checkbox::new(&mut params.gpu, "Use the graphics card for the alignment search")).on_hover_text(tip);
     status(ui, sheet);
+    if !searched.is_empty() {
+        ui.label(RichText::new(searched).size(11.2).color(theme::MUTED));
+    }
 
     egui::CollapsingHeader::new("Advanced").id_salt("align advanced").default_open(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;

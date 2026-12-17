@@ -1,6 +1,8 @@
 //! Auto-align (html 1075-1763, 4510-4553): coarse-to-fine search of x, y and tilt against the
-//! neighbouring pieces, then a sub-pixel polish, then a joint polish of all pieces. CPU only.
+//! neighbouring pieces, then a sub-pixel polish, then a joint polish of all pieces. The search can
+//! run on the graphics card; the rest is CPU.
 
+mod gpu;
 mod gray;
 pub mod job;
 mod joint;
@@ -32,11 +34,13 @@ pub struct Params {
     pub fast_start: bool,
     /// Auto-Fix & Align, 3 or more pieces: one joint solve instead of the per-piece polish and refine.
     pub global: bool,
+    /// Run the position and tilt search on the graphics card.
+    pub gpu: bool,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, inset: 1.0, soft: 3.0, reshape: true, fast_start: true, global: true }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, inset: 1.0, soft: 3.0, reshape: true, fast_start: true, global: true, gpu: true }
     }
 }
 

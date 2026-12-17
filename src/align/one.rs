@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use super::gpu::{self, Gpu};
 use super::gray::Cache;
 use super::search::{self, Anchor, Candidate, Window};
 use super::{long_side, polish, Params, Pose};
@@ -22,6 +24,19 @@ pub struct Run<'a> {
     pub cache: Cache,
     /// Leave out the sub-pixel polish of each piece: one joint solve of all pieces does it (html `noPolish`).
     pub no_polish: bool,
+    /// The graphics card, while it is wanted and has not failed.
+    pub gpu: Option<Gpu>,
+    pub searched: Searched,
+}
+
+/// How long the searches of a run took and who did them.
+#[derive(Default)]
+pub struct Searched {
+    pub time: Duration,
+    pub on_gpu: usize,
+    pub on_cpu: usize,
+    /// Why the card was given up.
+    pub gpu_error: Option<String>,
 }
 
 /// Where the piece belongs.
@@ -138,7 +153,32 @@ impl Run<'_> {
             min_n: 0.015 * samples.piece_n,
             ref_n: 0.06 * samples.piece_n,
         };
-        search::run(&window, grid, self.cancel).ok_or(Fail::Cancelled)
+        self.run_search(&window, grid)
+    }
+
+    /// One search, on the card when it can, else on all processor cores.
+    fn run_search(&mut self, window: &Window, grid: bool) -> Result<(Candidate, Option<search::Grid>), Fail> {
+        let start = Instant::now();
+        if let Some(card) = &self.gpu {
+            match search::run_gpu(window, grid, card, self.cancel) {
+                Ok(found) => {
+                    self.searched.time += start.elapsed();
+                    self.searched.on_gpu += 1;
+                    return Ok(found);
+                }
+                Err(gpu::Stop::Cancelled) => return Err(Fail::Cancelled),
+                Err(gpu::Stop::TooBig) => {}
+                Err(gpu::Stop::Failed(why)) => {
+                    self.searched.gpu_error = Some(why);
+                    self.gpu = None;
+                }
+            }
+        }
+        let start = Instant::now();
+        let found = search::run(window, grid, self.cancel).ok_or(Fail::Cancelled)?;
+        self.searched.time += start.elapsed();
+        self.searched.on_cpu += 1;
+        Ok(found)
     }
 
     /// Finds where `b` fits against `anchors`. `refine` skips the wide first pass and starts round

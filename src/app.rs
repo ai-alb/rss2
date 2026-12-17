@@ -59,6 +59,11 @@ impl App {
         }
     }
 
+    /// The window's graphics card, for the alignment search.
+    pub fn use_card(&mut self, state: &eframe::egui_wgpu::RenderState) {
+        self.aligner.card = Some((state.device.clone(), state.queue.clone()));
+    }
+
     fn say(&mut self, text: impl Into<String>, tone: Tone) {
         self.status = Status { text: text.into(), tone };
     }
@@ -314,6 +319,8 @@ impl App {
                 }
             }
             align_job::Event::Failed(why) => self.failures.push(why),
+            // kept by the aligner itself (`Aligner::poll`)
+            align_job::Event::Searched { .. } => {}
             align_job::Event::Done { cancelled, fit } => {
                 self.canvas.fit_wanted |= fit;
                 let auto = self.auto.take();
@@ -333,6 +340,9 @@ impl App {
                         text.push_str(". ");
                         text.push_str(why.trim_end_matches('.'));
                     }
+                    self.say(text, Tone::Bad);
+                } else if !self.failures.is_empty() {
+                    let text = format!("Alignment done. {}", self.failures.join(" "));
                     self.say(text, Tone::Bad);
                 } else {
                     self.say("Alignment done.", Tone::Ok);
@@ -440,7 +450,7 @@ impl eframe::App for App {
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let aligning = self.aligner.busy().then_some(self.aligner.doing.as_str());
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy(), aligning };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let free = !self.confirming && !self.aligner.busy();
         let busy = self.aligner.busy() || self.loader.busy() || self.exporter.busy();
