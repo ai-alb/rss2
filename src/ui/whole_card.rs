@@ -47,11 +47,6 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look, angle: &mut f64, 
     if button(ui, auto[0], None, "Straighten", false, "Find the tilt from the text and ruled lines of the stitched image and turn it upright.") {
         *action = Some(Action::Straighten);
     }
-    let trim = columns(ui, 1);
-    let tip = "Where two scans overlap, the overlap is often blurry (paper not pressed onto the glass). Cut a quarter of it off the edge of each scan, so the overlap is half as wide and the seam falls in the middle. Only where the other scan covers the same ground. Undo takes it back.";
-    if button(ui, trim[0], None, "Trim overlap edges", false, tip) {
-        *action = Some(Action::Trim);
-    }
     let mut grid = look.grid;
     if super::check::checkbox(ui, &mut grid, "Gridlines").on_hover_text("Level and plumb lines over the canvas, to judge whether the image is upright.").changed() {
         *action = Some(Action::Grid(grid));

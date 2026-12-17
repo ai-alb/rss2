@@ -80,8 +80,6 @@ pub enum Action {
     TurnAll(f64),
     /// Turn the whole image upright by its own lines.
     Straighten,
-    /// Cut a quarter of each overlap off the edge of each scan facing another scan.
-    Trim,
     /// All four borders a step wider (1) or narrower (-1).
     Borders(i32),
     /// Start or end cropping the whole image with the mouse.

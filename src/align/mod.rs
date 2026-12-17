@@ -26,10 +26,6 @@ pub struct Params {
     pub auto_load: bool,
     /// Auto-Fix & Align: after aligning, turn the stitched picture upright by its lines.
     pub straighten: bool,
-    /// Auto-Fix & Align: after aligning, cut a quarter of each overlap off the edge of each scan facing another scan.
-    pub trim: bool,
-    /// Most that is cut from one edge, in percent of the scan's length across it.
-    pub trim_max: f64,
     /// "Pixel-exact seams (reshape if needed)": bend a scan where moving it cannot fix the seam.
     pub reshape: bool,
     /// Auto-Fix & Align: start each piece from the place the matching step found.
@@ -42,7 +38,7 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, straighten: true, trim: true, trim_max: 10.0, reshape: true, fast_start: true, global: true, gpu: true }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, straighten: true, reshape: true, fast_start: true, global: true, gpu: true }
     }
 }
 

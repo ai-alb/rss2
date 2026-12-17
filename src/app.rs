@@ -181,7 +181,6 @@ impl App {
             Action::Piece(action) => self.act_piece(action),
             Action::TurnAll(degrees) => self.turn_all(degrees),
             Action::Straighten => self.straighten(),
-            Action::Trim => self.trim_edges(),
             Action::Borders(way) => self.sheet.step_borders(way),
             Action::FrameMode => self.canvas.set_framing(!self.canvas.framing),
             Action::TurnMode => self.canvas.set_turning(!self.canvas.turning),
