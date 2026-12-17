@@ -32,7 +32,10 @@ pub fn png_indexed(w: u32, h: u32, indices: &[u8], plte: &[u8], dpi: f64) -> Res
 }
 
 fn png_bytes(w: u32, h: u32, color: png::ColorType, palette: Option<&[u8]>, data: &[u8], dpi: f64) -> Result<Vec<u8>, String> {
-    let mut out: Vec<u8> = Vec::with_capacity(data.len() / 2 + 1024);
+    let mut out: Vec<u8> = Vec::new();
+    if out.try_reserve_exact(data.len() / 2 + 1024).is_err() {
+        return Err("Not enough memory for this output size. Pick a smaller size.".to_string());
+    }
     {
         let mut enc = png::Encoder::new(&mut out, w, h);
         enc.set_color(color);

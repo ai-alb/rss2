@@ -76,6 +76,11 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
         dpi = info.pixel_dims.filter(|d| d.unit == png::Unit::Meter).and_then(|d| dpi::from_per_metre(d.xppu));
     }
     let size = reader.output_buffer_size().filter(|&n| n <= MAX_BYTES).ok_or("The picture is too large.")?;
+    // deflate packs 1032 : 1 at most and expanding a 1 bit palette picture to RGBA multiplies by 32 more:
+    // a header that asks for more than a file this size can hold is corrupt
+    if size / 35_200 > bytes.len() {
+        return Err("The picture data is corrupt.".to_string());
+    }
     let mut buf = vec![0u8; size];
     let frame = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
     let px = frame.width as usize * frame.height as usize;

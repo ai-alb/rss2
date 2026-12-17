@@ -120,7 +120,7 @@ pub fn render(req: &Request, cache: &PieceCache, cancel: &AtomicBool) -> Result<
     // the same rules as the export: grey, or (PNG only) the palette clean-up built from this picture
     if s.gray {
         let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
-        for g in compose::to_gray(&rgb) {
+        for g in compose::to_gray(&rgb)? {
             out.extend_from_slice(&[g, g, g, 255]);
         }
         return Ok(out);

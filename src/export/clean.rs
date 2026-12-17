@@ -28,8 +28,13 @@ impl Palette {
     }
 
     /// One palette index per pixel of an RGB picture.
-    pub fn map(&self, rgb: &[u8]) -> Vec<u8> {
-        rgb.chunks_exact(3).map(|p| self.index(p[0], p[1], p[2])).collect()
+    pub fn map(&self, rgb: &[u8]) -> Result<Vec<u8>, String> {
+        let mut out: Vec<u8> = Vec::new();
+        if out.try_reserve_exact(rgb.len() / 3).is_err() {
+            return Err("Not enough memory for this output size. Pick a smaller size.".to_string());
+        }
+        out.extend(rgb.chunks_exact(3).map(|p| self.index(p[0], p[1], p[2])));
+        Ok(out)
     }
 }
 

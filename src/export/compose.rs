@@ -335,6 +335,11 @@ impl Scene<'_> {
 }
 
 /// Grey from colour with the html's integer formula (`(77 R + 150 G + 29 B) >> 8`), one byte per pixel.
-pub fn to_gray(rgb: &[u8]) -> Vec<u8> {
-    rgb.chunks_exact(3).map(|p| ((u32::from(p[0]) * 77 + u32::from(p[1]) * 150 + u32::from(p[2]) * 29) >> 8) as u8).collect()
+pub fn to_gray(rgb: &[u8]) -> Result<Vec<u8>, Stop> {
+    let mut out: Vec<u8> = Vec::new();
+    if out.try_reserve_exact(rgb.len() / 3).is_err() {
+        return Err(Stop::Failed("Not enough memory for this output size. Pick a smaller size.".to_string()));
+    }
+    out.extend(rgb.chunks_exact(3).map(|p| ((u32::from(p[0]) * 77 + u32::from(p[1]) * 150 + u32::from(p[2]) * 29) >> 8) as u8));
+    Ok(out)
 }

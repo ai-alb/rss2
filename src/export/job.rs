@@ -95,6 +95,19 @@ impl Exporter {
     }
 }
 
+/// Writes `data` to a side file next to `path`, then moves it over `path`: a full disk or a stop in the
+/// middle of the write never leaves a cut file in place of an older one.
+fn save(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut side = path.as_os_str().to_owned();
+    side.push(".tmp");
+    let side = PathBuf::from(side);
+    let result = std::fs::write(&side, data).and_then(|()| std::fs::rename(&side, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&side);
+    }
+    result
+}
+
 /// Size in MB with one decimal (html `mb`).
 fn mb(bytes: usize) -> String {
     format!("{:.1}", bytes as f64 / 1_048_576.0)
@@ -121,7 +134,7 @@ fn export(
     };
     let rendered = started.elapsed().as_secs_f64();
     let pic = if s.gray {
-        Picture { w: plan.w, h: plan.h, gray: true, data: compose::to_gray(&rgb) }
+        Picture { w: plan.w, h: plan.h, gray: true, data: compose::to_gray(&rgb)? }
     } else {
         Picture { w: plan.w, h: plan.h, gray: false, data: rgb }
     };
@@ -143,7 +156,7 @@ fn export(
         };
         say("Encoding PNG\u{2026}".to_string());
         let png = match &palette {
-            Some(pal) => encode::png_indexed(pic.w, pic.h, &pal.map(&pic.data), &pal.plte, dpi),
+            Some(pal) => pal.map(&pic.data).and_then(|index| encode::png_indexed(pic.w, pic.h, &index, &pal.plte, dpi)),
             None => encode::png(&pic, dpi),
         }
         .map_err(Stop::Failed)?;
@@ -202,7 +215,7 @@ fn export(
         dialog = dialog.set_directory(dir);
     }
     let path = dialog.save_file().ok_or(Stop::Cancelled)?;
-    std::fs::write(&path, &data).map_err(|e| Stop::Failed(format!("Can't save \"{}\". {e}", path.display())))?;
+    save(&path, &data).map_err(|e| Stop::Failed(format!("Can't save \"{}\". {e}", path.display())))?;
 
     let saved = path.file_name().map_or(file, |n| n.to_string_lossy().into_owned());
     let mut text = format!("{saved}: {} MB, {} \u{d7} {} px.", mb(data.len()), plan.w, plan.h);
