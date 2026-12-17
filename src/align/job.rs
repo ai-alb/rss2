@@ -19,7 +19,6 @@ use crate::autofix::arrange::{self, Stop};
 use crate::autofix::flip;
 use crate::finish;
 use crate::io::decode::Scan;
-use crate::model::frame::Frame;
 use crate::model::piece::Piece;
 use crate::seams::{self, gpu::Matcher};
 
@@ -41,9 +40,9 @@ pub enum Event {
     Placed { id: u32, x: f64, y: f64, rot: f64, score: Option<f64>, warn: bool },
     /// Auto-Fix has turned and placed the pieces.
     Arranged { pieces: Vec<Piece>, rows: usize, cols: usize, guess: bool },
-    /// Auto-Fix has cropped the aligned pieces and checked which way is up. `turned`: the layout was upside down.
-    /// `frame`: new canvas margins, when the borders were evened. `notes`: what the finishing steps did.
-    Settled { pieces: Vec<Piece>, turned: bool, frame: Option<Frame>, notes: Vec<String> },
+    /// Auto-Fix has checked which way the aligned pieces are up. `turned`: the layout was upside down.
+    /// `notes`: what the straightening did.
+    Settled { pieces: Vec<Piece>, turned: bool, notes: Vec<String> },
     /// The seam fit has bent a scan: this is its new image. The old one stays in the undo step.
     Reshaped { id: u32, scan: Arc<Scan> },
     /// A piece could not be placed.
@@ -250,7 +249,7 @@ fn fit_seams(run: &mut Run, list: &mut [Piece], only: Option<usize>, send: &dyn 
 /// Html `runAutoAll` (4554) and "Auto-Fix selected" (4549): arrange first, then align from there.
 fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize, f64), align: bool, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
     let began = Instant::now();
-    let done = match arrange::run(pieces, run.images, targets, align, grid, &run.params, run.cancel, run.say) {
+    let done = match arrange::run(pieces, run.images, targets, align, grid, run.cancel, run.say) {
         Ok(done) => done,
         Err(Stop::Cancelled) => return Err(Cancelled),
         Err(Stop::Why(why)) => {
@@ -270,26 +269,21 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
         visible = all(run, visible, &done.matched, true, send)?;
     }
     crate::diag::note(format!("Time: Auto-Fix {:.2} s, align + seams {:.2} s", arranged.as_secs_f64(), aligning.elapsed().as_secs_f64()));
-    // html 4566-4567: the crops that waited, then the upside-down check of the finished sheet
-    for (id, cut) in done.later {
-        if let Some(p) = visible.iter_mut().find(|p| p.id == id) {
-            p.recrop(cut);
-        }
-    }
+    // html 4567: the upside-down check of the finished sheet
     let flipped = Instant::now();
     let turned = visible.len() >= 4 && flip::upside_down(&visible, run.images) && flip::turn_around(&mut visible);
     crate::diag::add(crate::diag::Slot::Flip, flipped.elapsed());
-    let (frame, notes) = finishing(run, &mut visible);
+    let notes = finishing(run, &mut visible);
     if run.cancel.load(Ordering::Relaxed) {
         return Err(Cancelled);
     }
-    send(Event::Settled { pieces: visible, turned, frame, notes });
+    send(Event::Settled { pieces: visible, turned, notes });
     Ok(())
 }
 
-/// Straightens the aligned picture and crops it to the scan edges, as far as both are switched on. A seam fit
-/// may have bent scans by now: their first images are close enough to measure lines and writing on.
-fn finishing(run: &Run, pieces: &mut [Piece]) -> (Option<Frame>, Vec<String>) {
+/// Straightens the aligned picture, if that is switched on. A seam fit may have bent scans by now: their
+/// first images are close enough to measure lines on.
+fn finishing(run: &Run, pieces: &mut [Piece]) -> Vec<String> {
     let mut notes = Vec::new();
     if run.params.straighten {
         (run.say)("Straightening\u{2026}".to_string());
@@ -302,20 +296,7 @@ fn finishing(run: &Run, pieces: &mut [Piece]) -> (Option<Frame>, Vec<String>) {
             Err(why) => notes.push(format!("Not straightened: {why}.")),
         }
     }
-    let mut frame = None;
-    if run.params.borders {
-        if pieces.iter().any(|p| p.warn) {
-            // a piece in the wrong place would give the wrong borders
-            notes.push("Not cropped: check the seams first, then press Crop to scan edges.".to_string());
-        } else {
-            (run.say)("Cropping to the scan edges\u{2026}".to_string());
-            match finish::edge_crop(pieces, run.images) {
-                Ok(found) => frame = Some(found),
-                Err(why) => notes.push(format!("Not cropped: {why}.")),
-            }
-        }
-    }
-    (frame, notes)
+    notes
 }
 
 /// `matched`: pieces that may start from the place they have now. `auto`: part of Auto-Fix & Align,

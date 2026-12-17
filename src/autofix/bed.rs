@@ -42,10 +42,6 @@ impl Shot {
         Self { w, h, rgb }
     }
 
-    pub fn luma(&self) -> Vec<u8> {
-        self.rgb.chunks_exact(3).map(|p| ((u32::from(p[0]) * 77 + u32::from(p[1]) * 150 + u32::from(p[2]) * 29) >> 8) as u8).collect()
-    }
-
     fn at(&self, x: usize, y: usize) -> [f64; 3] {
         let i = (y * self.w + x) * 3;
         [f64::from(self.rgb[i]), f64::from(self.rgb[i + 1]), f64::from(self.rgb[i + 2])]
@@ -157,18 +153,17 @@ pub fn marks(s: &Shot, from: [f64; 3], beyond: f64) -> (Vec<usize>, Vec<usize>) 
     (columns, rows)
 }
 
-/// The page inside the scan, as shares of its width and height. `found` false: the whole image.
+/// The page inside the scan, as shares of its width and height. The whole image when no page edge is found.
 #[derive(Clone, Copy)]
 pub struct PageBox {
     pub l: f64,
     pub t: f64,
     pub r: f64,
     pub b: f64,
-    pub found: bool,
 }
 
 impl PageBox {
-    pub const WHOLE: Self = Self { l: 0.0, t: 0.0, r: 1.0, b: 1.0, found: false };
+    pub const WHOLE: Self = Self { l: 0.0, t: 0.0, r: 1.0, b: 1.0 };
 }
 
 /// The box round everything that is not bed-coloured.
@@ -202,5 +197,5 @@ pub fn page_box(s: &Shot) -> PageBox {
     if y1 + 1 + ty >= s.h {
         y1 = s.h - 1;
     }
-    PageBox { l: x0 as f64 / w, t: y0 as f64 / h, r: (x1 + 1) as f64 / w, b: (y1 + 1) as f64 / h, found: true }
+    PageBox { l: x0 as f64 / w, t: y0 as f64 / h, r: (x1 + 1) as f64 / w, b: (y1 + 1) as f64 / h }
 }

@@ -16,14 +16,6 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look, angle: &mut f64, 
     if button(ui, crop[0], Some(glyph::Glyph::Fit), text, look.framing, "Drag the edges and corners of the whole stitched image on the canvas. Esc or Enter finishes.") {
         *action = Some(Action::FrameMode);
     }
-    let edge = columns(ui, 1);
-    if button(ui, edge[0], None, "Crop to scan edges", false, "Cut every side at its scan edge and keep all the paper inside.") {
-        *action = Some(Action::EdgeCrop);
-    }
-    let even = columns(ui, 1);
-    if button(ui, even[0], None, "Even borders", false, "Crop to even borders round the writing, inside the scan edge lines. A side with less paper gets a narrower border.") {
-        *action = Some(Action::EvenBorders);
-    }
     let steps = columns(ui, 2);
     if button(ui, steps[0], None, "Narrower", false, "Make all four borders a little narrower.") {
         *action = Some(Action::Borders(-1));

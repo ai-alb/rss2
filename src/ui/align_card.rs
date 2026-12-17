@@ -4,7 +4,7 @@
 use eframe::egui::{self, RichText};
 
 use super::export_card::choose;
-use super::piece::{button, columns, labelled, number, number_with, Wheel};
+use super::piece::{button, columns, labelled, number_with, Wheel};
 use super::sidebar::{redo_button, tint_button, undo_button, Action};
 use super::{glyph, theme};
 use crate::align::Params;
@@ -24,7 +24,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         return;
     }
     let row = columns(ui, 1);
-    let tip = "Rotate every piece upright, align all pieces, then straighten the result and crop it to the scan edges.";
+    let tip = "Rotate every piece upright, align all pieces, then straighten the result.";
     if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {
         *action = Some(Action::AutoAll);
     }
@@ -56,8 +56,6 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
     let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
     super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
-    let tip = "Auto-Fix & Align only: after aligning, cut every side of the stitched image at its scan edge and keep all the paper inside. Undo takes it back.";
-    super::check::checkbox(ui, &mut params.borders, "Crop to scan edges after aligning").on_hover_text(tip);
     status(ui, sheet);
     if !searched.is_empty() {
         ui.label(RichText::new(searched).size(11.2).color(theme::MUTED));
@@ -69,14 +67,6 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         choose(ui, two[0], "align-range", &mut params.range, &RANGES);
         if let Some(v) = number_with(ui, two[1], params.max_tilt, 1, 0.1, Wheel::Step(0.5)) {
             params.max_tilt = v.clamp(0.0, 10.0);
-        }
-        let tip = "Let Auto-Fix cut every scan to the page edge it finds. Off, scans stay whole and only the stitched image is cropped.";
-        super::check::checkbox(ui, &mut params.crop, "Auto-crop each scan").on_hover_text(tip);
-        if params.crop {
-            let crops = labelled(ui, &["Auto-crop inset %"]);
-            if let Some(v) = number(ui, crops[0], params.inset, 1, 0.1) {
-                params.inset = v.clamp(0.0, 15.0);
-            }
         }
         let tip = "After adding scans, automatically arrange, rotate and align them.";
         super::check::checkbox(ui, &mut params.auto_load, "Arrange, rotate and align automatically after loading scans").on_hover_text(tip);

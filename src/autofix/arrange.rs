@@ -1,4 +1,4 @@
-//! One Auto-Fix run (html `autoFixRun` 3420-3471, `afRegrid` 3183): quarter turns and crops, pieces the
+//! One Auto-Fix run (html `autoFixRun` 3420-3471, `afRegrid` 3183): quarter turns, pieces the
 //! user has not touched back on the grid, matched pieces onto their overlap, big groups turned upright,
 //! rows and columns from the result.
 
@@ -8,14 +8,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::bed::{page_box, Shot};
-use super::crop;
 use super::flip;
 use super::mask::grey;
 use super::orient::orient;
 use super::solve::{solve, Node};
 use crate::io::decode::Scan;
 use crate::model::grid::{self, MAX_SCANS};
-use crate::align::Params;
 use crate::model::piece::{Crop, Piece};
 
 /// Long side of a match map in pixels (html `AFM`).
@@ -30,8 +28,6 @@ pub struct Arranged {
     pub cols: usize,
     /// Pieces placed from a sure match: the aligner may start its search from there.
     pub matched: Vec<u32>,
-    /// Crops that wait until the pieces are aligned.
-    pub later: Vec<(u32, Crop)>,
     /// Which way is up is a guess.
     pub guess: bool,
 }
@@ -51,15 +47,13 @@ fn quarter(p: &Piece) -> u32 {
 }
 
 /// `targets` are fixed up, the other visible pieces are what they are matched against. `whole`: all
-/// pieces, with the alignment to follow (untouched ones go back on the grid, and a crop with no page
-/// edge behind it waits until after the alignment).
+/// pieces, with the alignment to follow (untouched ones go back on the grid).
 pub fn run(
     mut pieces: Vec<Piece>,
     images: &HashMap<u32, Arc<Scan>>,
     targets: &[u32],
     whole: bool,
     (mut rows, mut cols, overlap): (usize, usize, f64),
-    params: &Params,
     cancel: &AtomicBool,
     say: &dyn Fn(String),
 ) -> Result<Arranged, Stop> {
@@ -115,20 +109,7 @@ pub fn run(
         .collect();
     let mut guess = solution.as_ref().is_some_and(|s| s.guess);
     let mut turns: Vec<u32> = nodes.iter().map(|n| n.turn).collect();
-    let mut later = Vec::new();
-    // crop plans first, all at once: each reads only its own piece
-    let (cut, inset) = (params.crop, params.inset);
-    let todo = &nodes[fixed.len()..];
-    let plans = crate::par::map(todo.len(), |k| {
-        let n = &todo[k];
-        if cut {
-            crop::plan(n.pic, n.w, n.h, &n.page, inset)
-        } else {
-            None
-        }
-    });
-    let planned_at = began.elapsed();
-    for (k, planned) in (fixed.len()..nodes.len()).zip(plans) {
+    for k in fixed.len()..nodes.len() {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
@@ -156,14 +137,7 @@ pub fn run(
         let (cx, cy) = p.image_centre();
         p.rot = f64::from(theta) + (p.rot - 90.0 * (p.rot / 90.0).round());
         p.set_image_centre(cx, cy);
-        // the old crop always goes; one with no page edge behind it comes back only after the alignment
-        match planned {
-            Some(cut) if !whole || nodes[k].page.found => p.recrop(cut),
-            cut => {
-                p.recrop(Crop::default());
-                later.extend(cut.map(|c| (p.id, c)));
-            }
-        }
+        p.recrop(Crop::default());
         p.score = None;
         p.warn = false;
     }
@@ -219,11 +193,10 @@ pub fn run(
 
     let secs = |d: std::time::Duration| d.as_secs_f64();
     crate::diag::note(format!(
-        "Auto-Fix detail: analyse {:.2} s, match {:.2} s, crops {:.2} s, place + group turn {:.2} s",
+        "Auto-Fix detail: analyse {:.2} s, match {:.2} s, place + group turn {:.2} s",
         secs(analysed),
         secs(solved - analysed),
-        secs(planned_at - solved),
-        secs(began.elapsed() - planned_at)
+        secs(began.elapsed() - solved)
     ));
     let visible: Vec<usize> = (0..pieces.len()).filter(|&i| pieces[i].visible).collect();
     if work.len() > 1 && work.len() == visible.len() && matched.len() == work.len() - 1 {
@@ -234,7 +207,7 @@ pub fn run(
             (rows, cols) = (r, c);
         }
     }
-    Ok(Arranged { pieces, rows, cols, matched, later, guess })
+    Ok(Arranged { pieces, rows, cols, matched, guess })
 }
 
 /// Group number of each value: a new group starts where the gap to the value before is over `gap`.

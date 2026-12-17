@@ -1,25 +1,18 @@
-//! The finishing steps on the stitched picture as a whole (design D22): straighten it by its own lines,
-//! and give it borders of one width. Both look at a small grey picture of the pieces as they lie; neither
-//! touches a scan's pixels or crop. No html twin.
+//! Straightening the stitched picture as a whole by its own lines (design D22). It looks at a small grey
+//! picture of the pieces as they lie and never touches a scan's pixels or crop. No html twin.
 
-mod content;
-mod sheet;
 mod tilt;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::io::decode::Scan;
-use crate::model::frame::Frame;
 use crate::model::piece::{Bounds, Piece};
 
 /// Long side of the grey picture, in pixels.
 const LONG: f64 = 1600.0;
 /// A tilt below this stays: turning would resample every scan for nothing visible.
 const STRAIGHT: f64 = 0.08;
-/// Border that "Even borders" aims for at least, as a share of the long side of the writing, where the
-/// paper reaches that far.
-const LEAST_BORDER: f64 = 0.025;
 
 /// The visible pieces as one small grey picture.
 struct Picture {
@@ -28,11 +21,6 @@ struct Picture {
     luma: Vec<u8>,
     /// True where a scan lies.
     cover: Vec<bool>,
-    /// True where only the part of a scan beyond its paper edge lies (empty unless asked for).
-    cut: Vec<bool>,
-    /// Picture pixels per sheet pixel.
-    k: f64,
-    bounds: Bounds,
 }
 
 fn bounds(pieces: &[Piece]) -> Option<Bounds> {
@@ -49,8 +37,7 @@ fn bounds(pieces: &[Piece]) -> Option<Bounds> {
 
 /// Draws the pieces from their previews. Where they overlap, the piece whose pixel lies deepest inside
 /// its own edges wins, as in the export's blend.
-/// With `trim`, what lies beyond a scan's paper edge (`sheet`) does not count as scan.
-fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>, trim: bool) -> Option<Picture> {
+fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Option<Picture> {
     let b = bounds(pieces)?;
     let long = b.w().max(b.h());
     if !(long.is_finite() && long >= 1.0) {
@@ -60,21 +47,12 @@ fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>, trim: bool) -> Op
     let (w, h) = ((b.w() * k).ceil() as usize, (b.h() * k).ceil() as usize);
     let shown: Vec<(&Piece, &Arc<Scan>, (f64, f64))> =
         pieces.iter().filter(|p| p.visible).filter_map(|p| Some((p, images.get(&p.id)?, p.rot.to_radians().sin_cos()))).collect();
-    let edges: Vec<Option<sheet::Edges>> = crate::par::map(shown.len(), |i| {
-        let pic = &shown[i].1.preview;
-        let (pw, ph) = (pic.w as usize, pic.h as usize);
-        (trim && pic.rgba.len() >= pw * ph * 4).then(|| {
-            let grey: Vec<u8> = pic.rgba.chunks_exact(4).map(|p| ((u32::from(p[0]) * 77 + u32::from(p[1]) * 150 + u32::from(p[2]) * 29) >> 8) as u8).collect();
-            sheet::find(&grey, pw, ph)
-        })
-    });
     let rows = crate::par::map(h, |row| {
         let mut luma = vec![255u8; w];
         let mut cover = vec![false; w];
-        let mut cut = vec![false; w];
         let mut depth = vec![-1.0f64; w];
         let sy = b.min_y + (row as f64 + 0.5) / k;
-        for (&(p, scan, (s, c)), edge) in shown.iter().zip(&edges) {
+        for &(p, scan, (s, c)) in &shown {
             let pic = &scan.preview;
             let (pw, ph) = (pic.w as usize, pic.h as usize);
             if pw == 0 || ph == 0 || pic.rgba.len() < pw * ph * 4 {
@@ -95,10 +73,6 @@ fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>, trim: bool) -> Op
                 }
                 let fx = ((u + f64::from(p.crop.l)) * kx - 0.5).clamp(0.0, (pw - 1) as f64);
                 let fy = ((v + f64::from(p.crop.t)) * ky - 0.5).clamp(0.0, (ph - 1) as f64);
-                if edge.as_ref().is_some_and(|e| e.outside(fx, fy)) {
-                    cut[x] = true;
-                    continue;
-                }
                 depth[x] = d;
                 cover[x] = true;
                 let (x0, y0) = (fx as usize, fy as usize);
@@ -114,26 +88,21 @@ fn picture(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>, trim: bool) -> Op
                 luma[x] = (top + (bottom - top) * ty + 0.5) as u8;
             }
         }
-        for (out, &covered) in cut.iter_mut().zip(&cover) {
-            *out &= !covered;
-        }
-        (luma, cover, cut)
+        (luma, cover)
     });
     let mut luma = Vec::with_capacity(w * h);
     let mut cover = Vec::with_capacity(w * h);
-    let mut cut = Vec::with_capacity(w * h);
-    for (l, c, x) in rows {
+    for (l, c) in rows {
         luma.extend(l);
         cover.extend(c);
-        cut.extend(x);
     }
-    Some(Picture { w, h, luma, cover, cut, k, bounds: b })
+    Some(Picture { w, h, luma, cover })
 }
 
 /// The turn (degrees, clockwise) that puts the stitched picture upright. `Ok(None)`: it is straight
 /// already. `Err`: it has no lines to go by.
 pub fn upright(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<Option<f64>, &'static str> {
-    let p = picture(pieces, images, false).ok_or("there is nothing to straighten")?;
+    let p = picture(pieces, images).ok_or("there is nothing to straighten")?;
     let tilt = tilt::find(&p.luma, &p.cover, p.w, p.h).ok_or("no clear lines to straighten by")?;
     Ok((tilt.abs() >= STRAIGHT).then_some(-tilt))
 }
@@ -151,47 +120,6 @@ pub fn turn(pieces: &mut [Piece], degrees: f64) {
         p.y = cy + s * dx + c * dy;
         p.rot += degrees;
     }
-}
-
-/// The writing and the paper round it, in sheet pixels.
-struct Margins {
-    /// Box round the writing: left, top, right, bottom.
-    area: [f64; 4],
-    /// Paper from that box to the scan edge line, or to the end of the scans where none is found.
-    paper: [f64; 4],
-    bounds: Bounds,
-}
-
-fn margins(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<Margins, &'static str> {
-    let p = picture(pieces, images, true).ok_or("there is nothing to measure")?;
-    let found = content::find(&p.luma, &p.cover, &p.cut, p.w, p.h).ok_or("no writing found to measure the borders from")?;
-    Ok(Margins { area: found.area.map(|v| v as f64 / p.k), paper: found.paper.map(|v| v as f64 / p.k), bounds: p.bounds })
-}
-
-/// The canvas that leaves `border` (left, top, right, bottom) round the writing.
-fn framed(m: &Margins, border: [f64; 4]) -> Frame {
-    let [l, t, r, b] = m.area;
-    let px = |v: f64| v.round() as i32;
-    Frame { l: px(border[0] - l), t: px(border[1] - t), r: px(r + border[2] - m.bounds.w()), b: px(b + border[3] - m.bounds.h()) }
-}
-
-/// Canvas margins that cut every side at its own scan edge and keep all the paper inside (design D26).
-pub fn edge_crop(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<Frame, &'static str> {
-    let m = margins(pieces, images)?;
-    Ok(framed(&m, m.paper.map(f64::floor)))
-}
-
-/// Canvas margins round the writing, and the border made on each side (left, top, right, bottom) in
-/// sheet pixels. All sides aim for one width: the narrowest paper margin there is now, at least
-/// `LEAST_BORDER`. No side goes past its paper, so no edge line, bed or added white gets in; a side with
-/// less paper gets the narrower border.
-pub fn even_borders(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<(Frame, [i32; 4]), &'static str> {
-    let m = margins(pieces, images)?;
-    let [l, t, r, b] = m.area;
-    let narrowest = m.paper.iter().copied().fold(f64::INFINITY, f64::min);
-    let aim = narrowest.max((r - l).max(b - t) * LEAST_BORDER);
-    let border = m.paper.map(|v| v.min(aim).floor());
-    Ok((framed(&m, border), border.map(|v| v as i32)))
 }
 
 /// How a turn is told to the user.

@@ -1,9 +1,7 @@
-//! Auto-Fix (html 2870-3475): quarter turns, crops and first placement of the pieces.
+//! Auto-Fix (html 2870-3475): quarter turns and first placement of the pieces.
 
 pub mod arrange;
 mod bed;
-mod crop;
-mod edge;
 mod fft;
 pub mod flip;
 mod mask;

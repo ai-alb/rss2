@@ -14,7 +14,7 @@ pub(super) struct Auto {
     /// Of all pieces, followed by the alignment. False: of the selected one only.
     pub all: bool,
     pub guess: bool,
-    /// What the straightening and the borders had to say.
+    /// What the straightening had to say.
     pub notes: Vec<String>,
     /// What went wrong while the scans were loaded, kept for the last message.
     pub load_problems: Option<String>,
@@ -106,47 +106,6 @@ impl App {
             }
             Ok(None) => self.say("The image is straight already.", Tone::Ok),
             Err(why) => self.say(format!("Not straightened: {why}."), Tone::Bad),
-        }
-    }
-
-    /// "Crop to scan edges": canvas margins that end at each side's scan edge (design D26).
-    pub(super) fn edge_crop(&mut self) {
-        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
-            return;
-        }
-        match finish::edge_crop(&self.sheet.pieces, &self.sheet.images) {
-            Ok(frame) => {
-                if frame != self.sheet.frame {
-                    self.sheet.remember("crop to scan edges");
-                    self.sheet.frame = frame;
-                }
-                self.canvas.fit_wanted = true;
-                self.say("Cropped to the scan edges.", Tone::Ok);
-            }
-            Err(why) => self.say(format!("Not cropped: {why}."), Tone::Bad),
-        }
-    }
-
-    /// "Even borders": canvas margins that leave even borders round the writing, inside the paper (D22, D24).
-    pub(super) fn even_borders(&mut self) {
-        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
-            return;
-        }
-        match finish::even_borders(&self.sheet.pieces, &self.sheet.images) {
-            Ok((frame, [l, t, r, b])) => {
-                if frame != self.sheet.frame {
-                    self.sheet.remember("even borders");
-                    self.sheet.frame = frame;
-                }
-                self.canvas.fit_wanted = true;
-                let text = if l == t && t == r && r == b {
-                    format!("Borders set to {l} px on all sides.")
-                } else {
-                    format!("Borders set to left {l}, top {t}, right {r}, bottom {b} px: the paper ends there.")
-                };
-                self.say(text, Tone::Ok);
-            }
-            Err(why) => self.say(format!("Borders not evened: {why}."), Tone::Bad),
         }
     }
 

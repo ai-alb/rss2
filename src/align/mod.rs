@@ -24,15 +24,8 @@ pub struct Params {
     pub range: f64,
     /// Run Auto-Fix All & Align after scans are added.
     pub auto_load: bool,
-    /// Auto-Fix: cut each scan to its page edge. Off by default: one scan alone says too little about
-    /// what is margin, so the only automatic crop is the one of the stitched picture (`borders`).
-    pub crop: bool,
-    /// Auto-Fix: margin inside the found page edge, percent. Used only with `crop`.
-    pub inset: f64,
     /// Auto-Fix & Align: after aligning, turn the stitched picture upright by its lines.
     pub straighten: bool,
-    /// Auto-Fix & Align: after aligning, set the canvas so the borders have one width.
-    pub borders: bool,
     /// "Pixel-exact seams (reshape if needed)": bend a scan where moving it cannot fix the seam.
     pub reshape: bool,
     /// Auto-Fix & Align: start each piece from the place the matching step found.
@@ -45,7 +38,7 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, crop: false, inset: 1.0, straighten: true, borders: true, reshape: true, fast_start: true, global: true, gpu: true }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, straighten: true, reshape: true, fast_start: true, global: true, gpu: true }
     }
 }
 
