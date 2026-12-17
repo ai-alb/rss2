@@ -1,5 +1,6 @@
 //! Redraws a scan with a correction field applied (html `pxBand` 4020-4042, `pxWarp` 4406): bicubic
 //! Catmull-Rom, so lines stay sharp. Always from the original scan, never from an earlier reshape.
+//! On the graphics card when there is one (`warp_gpu.rs`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -7,11 +8,21 @@ use std::thread;
 
 use super::block::cubic;
 use super::field::{Field, G};
+use super::gpu::Matcher;
+use super::warp_gpu;
 use super::Stop;
 use crate::io::decode::Scan;
 
 /// The pixels of `s` bent by `f`, same size and channels. Rows the field does not touch are copied.
-pub fn warp(s: &Scan, f: &Field, cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
+pub fn warp(s: &Scan, f: &Field, card: Option<&Matcher>, cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
+    if let Some(card) = card.filter(|c| c.usable()) {
+        match card.warp(s, f, cancel) {
+            Ok(out) => return Ok(out),
+            Err(warp_gpu::Stop::Cancelled) => return Err(Stop),
+            Err(warp_gpu::Stop::TooBig) => {}
+            Err(warp_gpu::Stop::Failed(why)) => *card.failed.borrow_mut() = Some(why),
+        }
+    }
     let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
     let mut out = vec![0u8; w * h * ch];
     if w == 0 || h == 0 || ch == 0 || s.data.len() < w * h * ch {
@@ -42,7 +53,7 @@ pub fn warp(s: &Scan, f: &Field, cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
 }
 
 /// Rows `y0..` of the result, as many as `out` holds.
-fn band(s: &Scan, f: &Field, y0: usize, out: &mut [u8]) {
+pub(super) fn band(s: &Scan, f: &Field, y0: usize, out: &mut [u8]) {
     let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
     let g = G as f64;
     for (r, row) in out.chunks_exact_mut(w * ch).enumerate() {

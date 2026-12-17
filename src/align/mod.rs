@@ -1,6 +1,6 @@
 //! Auto-align (html 1075-1763, 4510-4553): coarse-to-fine search of x, y and tilt against the
 //! neighbouring pieces, then a sub-pixel polish, then a joint polish of all pieces. The search and
-//! the seam matching can run on the graphics card; the rest is CPU.
+//! the seam work can run on the graphics card; the rest is CPU.
 
 pub mod gpu;
 mod gray;
@@ -34,7 +34,7 @@ pub struct Params {
     pub fast_start: bool,
     /// Auto-Fix & Align, 3 or more pieces: one joint solve instead of the per-piece polish and refine.
     pub global: bool,
-    /// Run the position and tilt search and the seam matching on the graphics card.
+    /// Run the position and tilt search and the seam work on the graphics card.
     pub gpu: bool,
 }
 

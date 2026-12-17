@@ -62,7 +62,7 @@ pub fn rounds(
         for &gam in strengths {
             let step = if gam == 1.0 { f0.clone() } else { f0.scaled(gam) };
             let trial = field::compose(total.as_ref(), step);
-            let data = warp::warp(job.base, &trial, job.cancel)?;
+            let data = warp::warp(job.base, &trial, job.card, job.cancel)?;
             greys.insert(job.b.id, Arc::new(Grey::raw(job.base.w, job.base.h, job.base.channels, &data)));
             let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.card, job.cancel) {
                 Ok(next) => next,

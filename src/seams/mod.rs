@@ -1,6 +1,6 @@
 //! Pixel-exact seams (html 3779-4509, `pixelSeams` 4430): measure the offset left in many blocks along
 //! each overlap, move (and where safe turn) the later scan to remove it, then bend it slightly where
-//! that is not enough. The block matching can run on the graphics card; the rest is CPU.
+//! that is not enough. Block matching and reshape can run on the graphics card; the rest is CPU.
 
 mod affine;
 mod block;
@@ -10,6 +10,7 @@ mod measure;
 mod reshape;
 mod rigid;
 mod warp;
+mod warp_gpu;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -49,7 +49,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     ui.add(egui::Checkbox::new(&mut params.fast_start, "Fast start from the matching step")).on_hover_text(tip);
     let tip = "Auto-Fix & Align only, 3 or more pieces: skip the per-piece sub-pixel polish and the refine round; one joint sub-pixel solve over all pieces and all overlaps does that work instead. If the joint solve does not clearly improve the fit, the per-piece polish and refine run as before. Untick to compare.";
     ui.add(egui::Checkbox::new(&mut params.global, "Global sub-pixel solve (all pieces at once)")).on_hover_text(tip);
-    let tip = "Run the position and tilt search and the seam matching on the graphics card. If it is not available or gives a different answer in a quick self-test, the processor cores are used automatically.";
+    let tip = "Run the position and tilt search and the seam fitting on the graphics card. If it is not available or gives a different answer in a quick self-test, the processor cores are used automatically.";
     ui.add(egui::Checkbox::new(&mut params.gpu, "Use the graphics card")).on_hover_text(tip);
     status(ui, sheet);
     if !searched.is_empty() {
