@@ -11,6 +11,7 @@ use crate::export::estimate::{self, Estimator, Outcome};
 use crate::export::job::{self, Exporter};
 use crate::export::plan::Plan;
 use crate::io::decode::Scan;
+use crate::keys::{Act, KeyMap};
 use crate::load::Loader;
 use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
@@ -40,6 +41,8 @@ pub struct App {
     confirming: bool,
     /// The Help window is open.
     help_open: bool,
+    /// The keyboard shortcuts.
+    keys: KeyMap,
 }
 
 mod align;
@@ -64,6 +67,7 @@ impl App {
             status: Status { text: String::new(), tone: Tone::Plain },
             confirming: false,
             help_open: false,
+            keys: KeyMap::default(),
         }
     }
 
@@ -363,27 +367,31 @@ impl eframe::App for App {
             && !ctx.text_edit_focused()
             && ui.input_mut(|i| {
                 let m = i.modifiers;
-                m.command && !m.shift && !m.alt && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)
+                m.command && !m.shift && !m.alt && i.consume_key(egui::Modifiers::COMMAND, self.keys.get(Act::Undo))
             });
         if undo_key {
             self.undo();
         }
-        // Ctrl+Y or Ctrl+Shift+Z
+        // Ctrl+Y or Ctrl+Shift+Z (the redo key, or the undo key with Shift)
         let redo_key = !self.confirming
             && !ctx.text_edit_focused()
             && ui.input_mut(|i| {
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y) || i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z)
+                i.consume_key(egui::Modifiers::COMMAND, self.keys.get(Act::Redo))
+                    || i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, self.keys.get(Act::Undo))
             });
         if redo_key {
             self.redo();
         }
         // `?` opens or closes the Help window, unless a number is being typed or the question is open
+        let help = self.keys.get(Act::Help);
         let help_key = !self.confirming
             && !ctx.text_edit_focused()
             && ui.input(|i| {
                 i.events.iter().any(|e| {
-                    matches!(e, egui::Event::Key { key: egui::Key::Questionmark, pressed: true, repeat: false, .. })
-                        || matches!(e, egui::Event::Key { key: egui::Key::Slash, pressed: true, repeat: false, modifiers, .. } if modifiers.shift)
+                    matches!(e, egui::Event::Key { key, pressed: true, repeat: false, .. } if *key == help)
+                        // `?` is Shift + `/` on some keyboards
+                        || matches!(e, egui::Event::Key { key: egui::Key::Slash, pressed: true, repeat: false, modifiers, .. }
+                            if modifiers.shift && help == egui::Key::Questionmark)
                 })
             });
         if help_key {
@@ -398,7 +406,7 @@ impl eframe::App for App {
         let working = self.working();
         let free = !self.confirming && working.is_none();
         let dropping = hovering && working.is_none() && !self.loader.busy();
-        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help_open, working.as_deref());
+        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help_open, working.as_deref(), &self.keys);
         if stop {
             // only one of the two runs; a flag set on the idle one is cleared at its next start
             self.aligner.cancel();

@@ -8,6 +8,7 @@ use super::fin::Fin;
 use super::frame_edit::Grip;
 use super::turn::Turn;
 use crate::export::plan::Settings;
+use crate::keys::KeyMap;
 use crate::model::sheet::Sheet;
 
 mod input;
@@ -117,8 +118,8 @@ impl Canvas {
     }
 
     /// Draws the sheet and handles input. `enabled` is false while a question is open. `settings` are the
-    /// Export card's, the Final look follows them.
-    pub fn show(&mut self, ui: &mut egui::Ui, stage: Rect, sheet: &mut Sheet, enabled: bool, settings: &Settings) {
+    /// Export card's, the Final look follows them. `map` holds the keys.
+    pub fn show(&mut self, ui: &mut egui::Ui, stage: Rect, sheet: &mut Sheet, enabled: bool, settings: &Settings, map: &KeyMap) {
         let ppp = f64::from(ui.ctx().pixels_per_point());
         if self.fit_wanted {
             self.fit_wanted = false;
@@ -131,9 +132,9 @@ impl Canvas {
             ui.memory_mut(|m| m.set_focus_lock_filter(response.id, filter));
         }
         if enabled {
-            self.pointer(ui, &response, stage, sheet);
+            self.pointer(ui, &response, stage, sheet, map);
             self.wheel(ui, &response, stage, ppp);
-            self.keys(ui, stage, sheet, ppp);
+            self.keys(ui, stage, sheet, ppp, map);
         }
         if self.mode != Mode::Final {
             // html 1045: leaving the mode frees the picture and stops the render

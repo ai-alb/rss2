@@ -7,6 +7,7 @@ mod diag;
 mod export;
 mod finish;
 mod io;
+mod keys;
 mod load;
 mod model;
 mod par;

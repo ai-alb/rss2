@@ -3,6 +3,7 @@
 use eframe::egui::{self, CursorIcon, Event, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Response};
 
 use super::{Canvas, Drag};
+use crate::keys::{Act, KeyMap};
 use crate::model::sheet::Sheet;
 use crate::view::crop::{self, Edges};
 use crate::view::frame_edit::{self, Grip};
@@ -35,8 +36,8 @@ impl Canvas {
     }
 
     /// Html pointer handlers: drag a piece, pan on empty space, right / middle button or Space = pan.
-    pub(super) fn pointer(&mut self, ui: &egui::Ui, response: &Response, stage: Rect, sheet: &mut Sheet) {
-        let space = ui.input(|i| i.key_down(Key::Space));
+    pub(super) fn pointer(&mut self, ui: &egui::Ui, response: &Response, stage: Rect, sheet: &mut Sheet, map: &KeyMap) {
+        let space = ui.input(|i| i.key_down(map.get(Act::Pan)));
         // egui reports a drag only after a few pixels of movement: those pixels are taken up at once
         let mut from_press = None;
         if response.drag_started() {
@@ -190,8 +191,9 @@ impl Canvas {
         self.view.zoom_at(f64::from(pos.x - stage.min.x), f64::from(pos.y - stage.min.y), factor, ppp);
     }
 
-    /// Html keys: arrows nudge, Q / E / A / D turn, [ ] pick a piece, C crops, Esc ends cropping, F fits.
-    pub(super) fn keys(&mut self, ui: &egui::Ui, stage: Rect, sheet: &mut Sheet, ppp: f64) {
+    /// Html keys: arrows nudge, Q / E / A / D turn, [ ] pick a piece, C crops, Esc ends cropping, F fits (the
+    /// letters are the defaults, `map` holds the real ones).
+    pub(super) fn keys(&mut self, ui: &egui::Ui, stage: Rect, sheet: &mut Sheet, ppp: f64, map: &KeyMap) {
         // typing in a number field
         if ui.ctx().text_edit_focused() {
             return;
@@ -212,7 +214,7 @@ impl Canvas {
         }
         // no piece is moved or turned by a stray key while the whole image is cropped or turned
         if self.framing || self.turning {
-            if ui.input(|i| i.key_pressed(Key::F)) {
+            if ui.input(|i| i.key_pressed(map.get(Act::Fit))) {
                 self.fit(sheet, stage, ppp);
             }
             return;
@@ -233,7 +235,7 @@ impl Canvas {
         };
         let turn = if m.shift { 1.0 } else { 0.1 };
         if let Some(id) = sheet.sel {
-            let (dx, dy) = (net(Key::ArrowRight, Key::ArrowLeft) * step, net(Key::ArrowDown, Key::ArrowUp) * step);
+            let (dx, dy) = (net(map.get(Act::Right), map.get(Act::Left)) * step, net(map.get(Act::Down), map.get(Act::Up)) * step);
             if dx != 0.0 || dy != 0.0 {
                 sheet.remember_once(id, "move", "move");
                 if let Some(p) = sheet.piece_mut(id) {
@@ -243,7 +245,7 @@ impl Canvas {
                 }
             }
             // Alt+Q / Alt+E are left free for the user's own hotkeys
-            let r = if m.alt { 0.0 } else { net(Key::E, Key::Q) * turn + net(Key::D, Key::A) * 0.01 };
+            let r = if m.alt { 0.0 } else { net(map.get(Act::TurnRight), map.get(Act::TurnLeft)) * turn + net(map.get(Act::FineRight), map.get(Act::FineLeft)) * 0.01 };
             if r != 0.0 {
                 sheet.remember_once(id, "rotate", "rotate");
                 if let Some(p) = sheet.piece_mut(id) {
@@ -252,20 +254,21 @@ impl Canvas {
                 }
             }
         }
-        for _ in 0..presses(Key::CloseBracket) {
+        for _ in 0..presses(map.get(Act::Next)) {
             sheet.select_step(1);
         }
-        for _ in 0..presses(Key::OpenBracket) {
+        for _ in 0..presses(map.get(Act::Prev)) {
             sheet.select_step(-1);
         }
         // once per press: a held key must not flicker the mode
+        let crop_key = map.get(Act::Crop);
         let c_pressed = ui.input(|i| {
-            i.events.iter().any(|e| matches!(e, Event::Key { key: Key::C, pressed: true, repeat: false, .. }))
+            i.events.iter().any(|e| matches!(e, Event::Key { key, pressed: true, repeat: false, .. } if *key == crop_key))
         });
         if c_pressed {
             self.set_cropping(!self.cropping);
         }
-        if presses(Key::F) > 0 {
+        if presses(map.get(Act::Fit)) > 0 {
             self.fit(sheet, stage, ppp);
         }
     }

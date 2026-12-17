@@ -5,6 +5,7 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Shap
 use super::{busy, glyph, theme, toolbar};
 use crate::model::sheet::Sheet;
 use crate::export::plan::Settings;
+use crate::keys::KeyMap;
 use crate::view::canvas::{Canvas, Mode};
 
 const CARD: egui::Vec2 = vec2(440.0, 200.0);
@@ -14,7 +15,7 @@ const RADIUS: f32 = 16.0;
 /// Returns true when the drop card was clicked, and true when the running job's Cancel was. `working`:
 /// what that job is doing, shows the busy overlay. `enabled` is false while a question is open or a job runs.
 /// `settings` are the Export card's, the Final look follows them.
-pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut bool, working: Option<&str>) -> (bool, bool) {
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut bool, working: Option<&str>, map: &KeyMap) -> (bool, bool) {
     let mut clicked = false;
     let mut stop = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
@@ -30,7 +31,7 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
             let response = ui.interact(card, ui.make_persistent_id("drop card"), Sense::click());
             clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
         } else {
-            canvas.show(ui, area, sheet, enabled, settings);
+            canvas.show(ui, area, sheet, enabled, settings, map);
         }
         let (w, h) = (f64::from(area.width()), f64::from(area.height()));
         match toolbar::show(ui.ctx(), area, &mut canvas.mode, &mut canvas.outlines, working.is_some()) {
