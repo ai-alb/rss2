@@ -6,6 +6,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant};
 
 use eframe::wgpu;
 
@@ -29,6 +30,32 @@ pub enum Stop {
     Failed(String),
 }
 
+/// Longest wait for the card before the cancel flag is looked at again.
+const SLICE: Duration = Duration::from_millis(250);
+/// Longest time the card may take over one submit or one error check before it is given up.
+const GIVE_UP: Duration = Duration::from_secs(20);
+const NO_ANSWER: &str = "The graphics card did not answer.";
+
+/// Waits until the card has finished what was submitted. Looks at `cancel` (when there is one) every quarter
+/// second and gives the card up after `GIVE_UP`, so a lost card cannot hold the thread for ever.
+pub fn wait_for_card(device: &wgpu::Device, cancel: Option<&AtomicBool>) -> Result<(), Stop> {
+    let began = Instant::now();
+    loop {
+        match device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(SLICE) }) {
+            Ok(_) => return Ok(()),
+            Err(wgpu::PollError::Timeout) => {
+                if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                    return Err(Stop::Cancelled);
+                }
+                if began.elapsed() > GIVE_UP {
+                    return Err(Stop::Failed(NO_ANSWER.to_string()));
+                }
+            }
+            Err(e) => return Err(Stop::Failed(e.to_string())),
+        }
+    }
+}
+
 /// Runs `work` and returns the first error the card reported for it.
 pub fn checked<T>(device: &wgpu::Device, work: impl FnOnce() -> T) -> (T, Option<String>) {
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -39,16 +66,23 @@ pub fn checked<T>(device: &wgpu::Device, work: impl FnOnce() -> T) -> (T, Option
     let a = block_on(validation.pop());
     let b = block_on(internal.pop());
     let c = block_on(memory.pop());
-    (out, a.or(b).or(c).map(|e| e.to_string()))
+    let silent = a.is_none() || b.is_none() || c.is_none();
+    let found = a.flatten().or(b.flatten()).or(c.flatten()).map(|e| e.to_string());
+    (out, found.or_else(|| silent.then(|| NO_ANSWER.to_string())))
 }
 
-/// Waits for a future of the native backend; these are ready at once or very soon.
-fn block_on<F: Future>(future: F) -> F::Output {
+/// Waits for a future of the native backend; these are ready at once or very soon. `None` when the card
+/// has not answered after `GIVE_UP`.
+fn block_on<F: Future>(future: F) -> Option<F::Output> {
     let mut future = pin!(future);
     let mut cx = Context::from_waker(Waker::noop());
+    let began = Instant::now();
     loop {
         if let Poll::Ready(out) = future.as_mut().poll(&mut cx) {
-            return out;
+            return Some(out);
+        }
+        if began.elapsed() > GIVE_UP {
+            return None;
         }
         std::thread::yield_now();
     }
@@ -170,7 +204,7 @@ impl Gpu {
                 pass.dispatch_workgroups(side, side, per.min(tilts - first) as u32);
             }
             self.queue.submit([encoder.finish()]);
-            self.wait()?;
+            wait_for_card(&self.device, Some(cancel))?;
         }
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -180,16 +214,12 @@ impl Gpu {
         read.slice(..).map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        self.wait()?;
+        wait_for_card(&self.device, Some(cancel))?;
         rx.recv().map_err(|e| Stop::Failed(e.to_string()))?.map_err(|e| Stop::Failed(e.to_string()))?;
         let view = read.slice(..).get_mapped_range().map_err(|e| Stop::Failed(e.to_string()))?;
         let sums = view.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
         drop(view);
         read.unmap();
         Ok(sums)
-    }
-
-    fn wait(&self) -> Result<(), Stop> {
-        self.device.poll(wgpu::PollType::wait_indefinitely()).map(|_| ()).map_err(|e| Stop::Failed(e.to_string()))
     }
 }

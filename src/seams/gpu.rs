@@ -8,7 +8,7 @@ use std::sync::mpsc::channel;
 use eframe::wgpu;
 
 use super::block::Match;
-use crate::align::gpu::checked;
+use crate::align::gpu::{checked, wait_for_card, Stop};
 
 /// Grey values as the card takes them: f32 minus 128.
 fn words<'a>(values: impl Iterator<Item = &'a f64>) -> Vec<u8> {
@@ -128,7 +128,10 @@ impl Matcher {
         read.slice(..).map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
+        wait_for_card(&self.device, None).map_err(|stop| match stop {
+            Stop::Failed(why) => why,
+            Stop::Cancelled | Stop::TooBig => "The graphics card stopped.".to_string(),
+        })?;
         rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
         let view = read.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
         let bytes = view.to_vec();

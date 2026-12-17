@@ -18,6 +18,36 @@ use crate::model::piece::Piece;
 const SEAMDIS: f32 = 70.0;
 /// Pixels per band at most (html strip 1.5e6).
 const BAND_PIXELS: usize = 1_500_000;
+/// Pixels per band of the blend: its work buffers take 44 bytes per pixel in every worker.
+const BLEND_BAND_PIXELS: usize = 250_000;
+
+/// The buffers of one blend band, kept by a worker from band to band.
+#[derive(Default)]
+struct Work {
+    dmax: Vec<f64>,
+    acc: Vec<f32>,
+    sum: Vec<f32>,
+    lo: Vec<f32>,
+    hi: Vec<f32>,
+    win: Vec<f32>,
+}
+
+fn refill<T: Copy>(v: &mut Vec<T>, len: usize, value: T) {
+    v.clear();
+    v.resize(len, value);
+}
+
+impl Work {
+    /// The state of a fresh band of `n` pixels.
+    fn reset(&mut self, n: usize) {
+        refill(&mut self.dmax, n, -1.0);
+        refill(&mut self.acc, n * 3, 0.0);
+        refill(&mut self.sum, n, 0.0);
+        refill(&mut self.lo, n, 1e9);
+        refill(&mut self.hi, n, -1.0);
+        refill(&mut self.win, n * 3, 0.0);
+    }
+}
 
 /// Why a render stopped early.
 pub enum Stop {
@@ -174,25 +204,21 @@ pub struct Scene<'a> {
 
 impl Scene<'_> {
     /// Fills the rows `y0..y1` of the output (RGB) into `out`.
-    fn band(&self, y0: usize, y1: usize, out: &mut [u8]) {
+    fn band(&self, y0: usize, y1: usize, out: &mut [u8], work: &mut Work) {
         match self.seam {
-            Seam::Blend => self.blend_band(y0, y1, out),
+            Seam::Blend => self.blend_band(y0, y1, out, work),
             Seam::Top => self.top_band(y0, y1, out),
         }
     }
 
     /// Every output pixel takes colour from the pieces that cover it. The piece whose pixel lies deepest
     /// inside its own edges wins; within `blend` pixels of that the neighbours fade in (html `sbCompose`).
-    fn blend_band(&self, y0: usize, y1: usize, out: &mut [u8]) {
+    fn blend_band(&self, y0: usize, y1: usize, out: &mut [u8], work: &mut Work) {
         let w = self.w;
         let n = w * (y1 - y0);
         let f = self.blend;
-        let mut dmax = vec![-1f64; n];
-        let mut acc = vec![0f32; n * 3];
-        let mut sum = vec![0f32; n];
-        let mut lo = vec![1e9f32; n];
-        let mut hi = vec![-1f32; n];
-        let mut win = vec![0f32; n * 3];
+        work.reset(n);
+        let Work { dmax, acc, sum, lo, hi, win } = work;
         for q in self.layers {
             let (xa, xb, ya, yb) = q.window(w, y0, y1);
             for y in ya..=yb {
@@ -286,7 +312,8 @@ impl Scene<'_> {
             return Err(Stop::Failed("Not enough memory for this output size. Pick a smaller size.".to_string()));
         }
         out.resize(bytes, 0);
-        let rows = (BAND_PIXELS / w).max(1);
+        let band_pixels = if self.seam == Seam::Blend { BLEND_BAND_PIXELS } else { BAND_PIXELS };
+        let rows = (band_pixels / w).max(1);
         let workers = thread::available_parallelism().map_or(2, usize::from).clamp(1, 32);
         {
             let bands: Vec<(usize, &mut [u8])> = out.chunks_mut(w * 3 * rows).enumerate().map(|(i, c)| (i * rows, c)).collect();
@@ -301,6 +328,7 @@ impl Scene<'_> {
                     scope.spawn(move || {
                         // held until the thread ends
                         let _alive = alive;
+                        let mut work = Work::default();
                         loop {
                             if cancel.load(Ordering::Relaxed) {
                                 break;
@@ -313,7 +341,7 @@ impl Scene<'_> {
                                 break;
                             };
                             let y1 = y0 + band.len() / (w * 3);
-                            self.band(y0, y1, band);
+                            self.band(y0, y1, band, &mut work);
                             done.fetch_add(y1 - y0, Ordering::Relaxed);
                         }
                     });
