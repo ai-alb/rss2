@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use super::bed::{page_box, Shot};
 use super::flip;
+use super::lines;
 use super::mask::grey;
 use super::orient::orient;
 use super::solve::{solve, Node};
@@ -78,10 +79,21 @@ pub fn run(
     let (inks, pages): (Vec<_>, Vec<_>) = crate::par::map(scans.len(), |k| {
         let (scan, (w, h)) = (&scans[k], sizes[k]);
         let height = ((INK_WIDTH as f64 * f64::from(h) / f64::from(w.max(1))).round() as usize).max(1);
-        (orient(&grey(&scan.preview, INK_WIDTH, height), INK_WIDTH, height), page_box(&Shot::new(&scan.preview, INK_WIDTH)))
+        let mut ink = orient(&grey(&scan.preview, INK_WIDTH, height), INK_WIDTH, height);
+        // letter shapes need the full preview (design D38)
+        let (pw, ph) = (scan.preview.w as usize, scan.preview.h as usize);
+        if !ink.ambiguous && pw > 0 && ph > 0 {
+            ink.text = lines::vote(&grey(&scan.preview, pw, ph), pw, ph, ink.vertical);
+        }
+        (ink, page_box(&Shot::new(&scan.preview, INK_WIDTH)))
     })
     .into_iter()
     .unzip();
+    for (k, ink) in inks.iter().enumerate() {
+        if ink.text != 0.0 {
+            crate::diag::note(format!("Text lines {}: vote {:+.2} for the {} turn", label(&pieces[owner[k]]), ink.text, if ink.vertical { 90 } else { 0 }));
+        }
+    }
     let analysed = began.elapsed();
     // one map scale for every piece, so shifts between maps are comparable
     let longest = pieces.iter().map(|p| p.w.max(p.h)).max().unwrap_or(1).max(1);

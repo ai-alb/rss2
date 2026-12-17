@@ -7,6 +7,8 @@ pub struct Orient {
     pub eh: f64,
     /// The same left against right, for 90 degrees.
     pub ev: f64,
+    /// Vote from the letter shapes (`lines.rs`) for the same turn as `eh` / `ev`. 0.0: no clear signal.
+    pub text: f64,
 }
 
 /// Energy of a profile after removing its 9-sample local average, relative to its mean.
@@ -73,5 +75,5 @@ pub fn orient(luma: &[u8], w: usize, h: usize) -> Orient {
     let ec = high_pass(&without_rules(&cols, &col_ink, h));
     let ratio = ec / er.max(1e-9);
     let balance = |half: f64| if total > 0.0 { (total - 2.0 * half) / total } else { 0.0 };
-    Orient { vertical: ratio > 1.25, ambiguous: (0.8..=1.25).contains(&ratio), eh: balance(top), ev: balance(left) }
+    Orient { vertical: ratio > 1.25, ambiguous: (0.8..=1.25).contains(&ratio), eh: balance(top), ev: balance(left), text: 0.0 }
 }

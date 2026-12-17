@@ -87,10 +87,11 @@ fn upright(n: &Node, t: u32) -> f64 {
         -1.0
     };
     let e = if o.ambiguous { e * 0.5 } else { e };
+    // `text` is 0.0 for an ambiguous piece
     if d == 0 {
-        s += e;
+        s += e + o.text;
     } else if d == 180 {
-        s -= e;
+        s -= e + o.text;
     }
     s + if t == n.turn { 0.02 } else { 0.0 }
 }

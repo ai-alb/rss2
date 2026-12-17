@@ -4,6 +4,7 @@ pub mod arrange;
 mod bed;
 mod fft;
 pub mod flip;
+mod lines;
 mod mask;
 mod orient;
 mod shift;
