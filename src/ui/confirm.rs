@@ -30,7 +30,7 @@ pub fn remove_all(ctx: &egui::Context, count: usize) -> Option<bool> {
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             return Some(false);
         }
-        delete_button(ui, remove, "Remove all", true, "").then_some(true)
+        delete_button(ui, remove, None, "Remove all", true, "").then_some(true)
     });
     modal.inner.or_else(|| modal.should_close().then_some(false))
 }

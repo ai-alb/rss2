@@ -35,6 +35,8 @@ pub struct Sheet {
     pub sel: Option<u32>,
     /// The whole layout was turned 180 degrees.
     pub turned: bool,
+    /// Seconds the last Auto-Fix & Align took (html `alignSecs`); not part of undo.
+    pub align_secs: Option<f64>,
     next_id: u32,
     history: History<Snapshot>,
     /// The last merging edit: piece, kind, time.
@@ -51,6 +53,7 @@ impl Sheet {
             overlap: 10.0,
             sel: None,
             turned: false,
+            align_secs: None,
             next_id: 1,
             history: History::new(),
             once: None,

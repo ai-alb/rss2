@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Rect, RichText, UiBuilder};
 
-use super::piece::{button, columns, labelled, number};
+use super::piece::{button, columns, labelled, number, number_with, Wheel};
 use super::sidebar::{self, Action};
 use super::{glyph, theme};
 use crate::export::plan::{Format, Plan, Seam, Settings, BOOSTS, COLOURS, SCALES};
@@ -44,7 +44,7 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
         choose(ui, seam[0], "export-seam", &mut s.seam, &seams);
         if s.seam == Seam::Blend {
             let two = labelled(ui, &["Blend width (px)", "Scan DPI (metadata)"]);
-            if let Some(v) = number(ui, two[0], s.blend_px, 0, 1.0) {
+            if let Some(v) = number_with(ui, two[0], s.blend_px, 0, 1.0, Wheel::Step(5.0)) {
                 s.blend_px = v.clamp(0.0, 400.0);
             }
             if let Some(v) = number(ui, two[1], s.dpi, 0, 1.0) {
@@ -97,6 +97,10 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
 
 /// A drop-down in `rect` that sets `current` to one of the options.
 pub(super) fn choose<T: Copy + PartialEq>(ui: &mut egui::Ui, rect: Rect, id: &str, current: &mut T, options: &[(T, &str)]) {
+    let at = options.iter().position(|(v, _)| *v == *current);
+    if let Some(i) = at.and_then(|at| super::wheel::cycle(ui, rect, ui.id().with(("cycle", id)), at, options.len())) {
+        *current = options[i].0;
+    }
     let shown = options.iter().find(|(v, _)| *v == *current).map_or("", |(_, name)| *name);
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         sidebar::field_style(ui);

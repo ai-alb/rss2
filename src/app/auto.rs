@@ -15,6 +15,8 @@ pub(super) struct Auto {
     pub guess: bool,
     /// What went wrong while the scans were loaded, kept for the last message.
     pub load_problems: Option<String>,
+    /// When the click came (html `t0`, 4561).
+    pub started: std::time::Instant,
 }
 
 impl App {
@@ -45,8 +47,11 @@ impl App {
         self.canvas.set_cropping(false);
         self.sheet.remember(if all { "auto-fix all & align" } else { "auto-fix selected" });
         self.sheet.turned &= !all;
+        if all {
+            self.sheet.align_secs = None;
+        }
         self.failures.clear();
-        self.auto = Some(Auto { all, guess: false, load_problems: None });
+        self.auto = Some(Auto { all, guess: false, load_problems: None, started: std::time::Instant::now() });
         self.say("Auto-Fix\u{2026}", Tone::Plain);
         let task = align_job::Task::Auto { pieces: self.sheet.pieces.clone(), targets, grid: (self.sheet.rows, self.sheet.cols, self.sheet.overlap), align: all };
         self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
@@ -69,6 +74,9 @@ impl App {
 
     /// The last message of an Auto-Fix that was not cancelled.
     pub(super) fn auto_done(&mut self, auto: Auto) {
+        if auto.all {
+            self.sheet.align_secs = Some(auto.started.elapsed().as_secs_f64());
+        }
         let weak = auto.all && self.sheet.pieces.iter().any(|p| p.visible && p.warn);
         let mut parts: Vec<String> = Vec::new();
         if weak {

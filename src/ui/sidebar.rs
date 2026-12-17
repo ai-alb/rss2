@@ -254,17 +254,19 @@ fn reset_row(ui: &mut egui::Ui, action: &mut Option<Action>) {
     let left = Rect::from_min_size(row.min, size);
     let right = Rect::from_min_size(pos2(left.right() + GAP, row.top()), size);
     let tip = "Move every piece back to its start position in the grid, using the rough overlap. Rotation and crop are kept.";
-    if delete_button(ui, left, "Reset layout", false, tip) {
+    if delete_button(ui, left, None, "Reset layout", false, tip) {
         *action = Some(Action::ResetLayout);
     }
-    if delete_button(ui, right, "Remove all", true, "Remove every loaded scan and start over.") {
+    if delete_button(ui, right, None, "Remove all", true, "Remove every loaded scan and start over.") {
         *action = Some(Action::RemoveAll);
     }
 }
 
 /// A button that deletes or resets: red under the pointer. `danger` ones are red at rest too
 /// (html `button.danger`).
-pub fn delete_button(ui: &mut egui::Ui, rect: Rect, text: &str, danger: bool, tip: &str) -> bool {
+pub fn delete_button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, danger: bool, tip: &str) -> bool {
+    const ICON: f32 = 13.85;
+    const SPACE: f32 = 5.0;
     let response = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
     let hot = response.hovered();
     let red = danger || hot;
@@ -273,7 +275,13 @@ pub fn delete_button(ui: &mut egui::Ui, rect: Rect, text: &str, danger: bool, ti
     let colour = if red { theme::ERR } else { theme::TEXT };
     let painter = ui.painter();
     painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::regular(12.04), colour);
+    let lead = if icon.is_some() { ICON + SPACE } else { 0.0 };
+    let at = pos2(rect.center().x + lead / 2.0, rect.center().y);
+    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::regular(12.04), colour);
+    if let Some(icon) = icon {
+        let place = Rect::from_center_size(pos2(shown.left() - SPACE - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
+        glyph::draw(painter, place, icon, colour);
+    }
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let response = if tip.is_empty() { response } else { response.on_hover_text(tip) };
     response.clicked()

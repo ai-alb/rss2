@@ -3,7 +3,7 @@
 use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, StrokeKind, UiBuilder};
 
 use super::sidebar::{self, Action};
-use super::{glyph, theme};
+use super::{glyph, theme, wheel};
 use crate::model::crop::Side;
 use crate::model::sheet::Sheet;
 
@@ -86,7 +86,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         for (labels, values) in sides {
             let fields = labelled(ui, &labels);
             for (rect, (side, value)) in fields.into_iter().zip(values) {
-                if let Some(v) = number(ui, rect, f64::from(value), 0, 1.0) {
+                if let Some(v) = number_with(ui, rect, f64::from(value), 0, 1.0, Wheel::Fast) {
                     sheet.set_crop(id, side, v);
                 }
             }
@@ -138,9 +138,11 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         if button(ui, swap, Some(glyph::Glyph::Image), "Replace image\u{2026}", false, tip) {
             *action = Some(Action::Piece(PieceAction::Replace));
         }
-        if sidebar::delete_button(ui, gone, "Remove", true, "Remove this piece.") {
+        if sidebar::delete_button(ui, gone, Some(glyph::Glyph::Trash), "Remove", true, "Remove this piece.") {
             *action = Some(Action::Piece(PieceAction::Remove));
         }
+        // html `p.hint` (91, 256)
+        ui.label(egui::RichText::new("Alt + scroll over a field to change it.").size(10.64).color(theme::MUTED));
     });
 }
 
@@ -195,6 +197,9 @@ pub(super) fn labelled(ui: &mut egui::Ui, labels: &[&str]) -> Vec<Rect> {
 /// Drop-down of 1..=`count`; returns the chosen index.
 fn pick(ui: &mut egui::Ui, rect: Rect, id: &str, current: usize, count: usize) -> usize {
     let mut chosen = current;
+    if let Some(i) = wheel::cycle(ui, rect, ui.id().with(("cycle", id)), current, count) {
+        chosen = i;
+    }
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         sidebar::field_style(ui);
         ui.spacing_mut().interact_size.y = CONTROL;
@@ -210,6 +215,25 @@ fn pick(ui: &mut egui::Ui, rect: Rect, id: &str, current: usize, count: usize) -
 /// A number field. Returns the new value only when it was really changed: leaving the field after
 /// typing mode gives back the rounded text, which must not count.
 pub(super) fn number(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize, speed: f64) -> Option<f64> {
+    number_with(ui, rect, value, decimals, speed, Wheel::Step(speed))
+}
+
+/// What Alt + wheel does on a number field (html 901-967).
+#[derive(Clone, Copy)]
+pub(super) enum Wheel {
+    /// `step` per notch, Shift = 10 x.
+    Step(f64),
+    /// Crop fields: whole steps, bigger when scrolled fast.
+    Fast,
+}
+
+pub(super) fn number_with(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize, speed: f64, wheel: Wheel) -> Option<f64> {
+    let scale = 10f64.powi(decimals as i32);
+    let id = ui.id().with(("wheel", (rect.min.x * 10.0) as i32, (rect.min.y * 10.0) as i32));
+    let stepped = match wheel {
+        Wheel::Step(step) => wheel::tick(ui, rect, id).map(|(dir, shift)| value - f64::from(dir) * step * if shift { 10.0 } else { 1.0 }),
+        Wheel::Fast => Some(wheel::fast_steps(ui, rect, id)).filter(|n| *n != 0).map(|n| value + n as f64),
+    };
     let mut v = value;
     // a child at `rect`, so the row's height is not added a second time
     let changed = ui
@@ -218,7 +242,9 @@ pub(super) fn number(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: usize,
             ui.put(rect, egui::DragValue::new(&mut v).max_decimals(decimals).speed(speed)).changed()
         })
         .inner;
-    let scale = 10f64.powi(decimals as i32);
+    if let Some(s) = stepped {
+        return Some((s * scale).round() / scale);
+    }
     let shown = (value * scale).round() / scale;
     (changed && v.is_finite() && (v - shown).abs() > 0.1 / scale).then_some(v)
 }

@@ -62,7 +62,7 @@ pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bo
 }
 
 fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
-    let tip = "Display mode. Normal: top piece wins. See-through: pieces multiplied, best for checking alignment. Final look: live preview of the export.";
+    let tip = "Display mode. Normal: top piece wins. See-through: pieces multiplied, best for checking alignment. Final look: live preview of the export. Alt + scroll to cycle.";
     ui.scope(|ui| {
         let radius = egui::CornerRadius::same(8);
         let widgets = &mut ui.style_mut().visuals.widgets;
@@ -77,7 +77,8 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
             Mode::SeeThrough => "See-through",
             Mode::Final => "Final look",
         };
-        let _ = egui::ComboBox::from_id_salt("display mode")
+        const MODES: [Mode; 3] = [Mode::Normal, Mode::SeeThrough, Mode::Final];
+        let combo = egui::ComboBox::from_id_salt("display mode")
             .selected_text(egui::RichText::new(label).size(FONT))
             .width(118.0)
             .show_ui(ui, |ui| {
@@ -87,6 +88,10 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
             })
             .response
             .on_hover_text(tip);
+        let at = MODES.iter().position(|m| *m == *mode).unwrap_or(0);
+        if let Some(i) = super::wheel::cycle(ui, combo.rect, egui::Id::new("display mode wheel"), at, MODES.len()) {
+            *mode = MODES[i];
+        }
     });
 }
 

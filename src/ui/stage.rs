@@ -10,9 +10,10 @@ use crate::view::canvas::{Canvas, Mode};
 const CARD: egui::Vec2 = vec2(440.0, 200.0);
 const RADIUS: f32 = 16.0;
 
-/// Shows the stage. Returns true when the drop card was clicked. `enabled` is false while a question is open.
+/// Shows the stage. `dropping`: files are dragged over the window, show the overlay (html `#drop`, 141, 1052-1066).
+/// Returns true when the drop card was clicked. `enabled` is false while a question is open.
 /// `settings` are the Export card's, the Final look follows them.
-pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings) -> bool {
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool) -> bool {
     let mut clicked = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
@@ -36,6 +37,9 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
             None => {}
         }
         toolbar::hud(&ui.painter_at(area), area, &hud_text(canvas, sheet, ppp));
+        if dropping {
+            drop_overlay(ui.ctx(), area);
+        }
     });
     clicked
 }
@@ -55,6 +59,18 @@ fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
         }
     }
     text
+}
+
+/// Html `#drop`: dashed frame 10 px inside the stage, tinted fill, text in the middle.
+fn drop_overlay(ctx: &egui::Context, area: Rect) {
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop overlay"));
+    let painter = ctx.layer_painter(layer);
+    let r = area.shrink(10.0);
+    // html: 16 % accent over rgba(14, 17, 22, .7)
+    painter.rect_filled(r, RADIUS, egui::Color32::from_rgba_unmultiplied(18, 30, 56, 191));
+    let outline = rounded_outline(r.shrink(1.0), RADIUS - 1.0);
+    painter.extend(Shape::dashed_line(&outline, Stroke::new(2.0, theme::ACCENT_TEXT), 6.0, 4.0));
+    painter.text(r.center(), Align2::CENTER_CENTER, "Drop all scans here", theme::semibold(16.8), theme::TEXT);
 }
 
 fn drop_card(painter: &egui::Painter, card: Rect) {

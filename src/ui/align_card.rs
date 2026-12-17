@@ -4,7 +4,7 @@
 use eframe::egui::{self, RichText};
 
 use super::export_card::choose;
-use super::piece::{button, columns, labelled, number};
+use super::piece::{button, columns, labelled, number, number_with, Wheel};
 use super::sidebar::{tint_button, undo_button, Action};
 use super::{glyph, theme};
 use crate::align::Params;
@@ -55,7 +55,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         ui.spacing_mut().item_spacing.y = 8.0;
         let two = labelled(ui, &["Search range", "Max tilt (\u{b0})"]);
         choose(ui, two[0], "align-range", &mut params.range, &RANGES);
-        if let Some(v) = number(ui, two[1], params.max_tilt, 1, 0.1) {
+        if let Some(v) = number_with(ui, two[1], params.max_tilt, 1, 0.1, Wheel::Step(0.5)) {
             params.max_tilt = v.clamp(0.0, 10.0);
         }
         let crops = labelled(ui, &["Auto-crop inset %", "Soft-edge crop % (0 = off)"]);
@@ -75,6 +75,10 @@ fn status(ui: &mut egui::Ui, sheet: &Sheet) {
     let visible = || sheet.pieces.iter().filter(|p| p.visible);
     if visible().count() < 2 {
         return;
+    }
+    if let Some(secs) = sheet.align_secs {
+        let tip = "Total time of the last Auto-Fix & Align, from the click until the result was ready.";
+        ui.label(RichText::new(format!("Auto-Fix & Align took {secs:.1} s")).size(11.2).color(egui::Color32::from_rgb(0xf5, 0xc5, 0x18))).on_hover_text(tip);
     }
     let lowest = visible().filter_map(|p| p.score).reduce(f64::min);
     let warn = visible().any(|p| p.warn);

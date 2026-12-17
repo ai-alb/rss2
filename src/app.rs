@@ -443,7 +443,8 @@ impl eframe::App for App {
         let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, drag, exporting: self.exporter.busy(), aligning };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let free = !self.confirming && !self.aligner.busy();
-        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export);
+        let busy = self.aligner.busy() || self.loader.busy() || self.exporter.busy();
+        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, hovering && !busy);
         if let Some(text) = self.canvas.fin.take_error() {
             self.say(text, Tone::Bad);
         }
