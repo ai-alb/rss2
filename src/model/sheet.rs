@@ -14,6 +14,10 @@ use crate::io::decode::Scan;
 /// Edits of the same kind to the same piece this close together share one undo step (html `pushUndoOnce`).
 const MERGE: Duration = Duration::from_millis(600);
 
+/// Undo goes back over this many seam fits with the scans as they were before. Older steps bring back
+/// the positions only, so that their full-size scans do not stay in memory.
+const KEEP_UNBENT: usize = 5;
+
 /// What undo brings back. The pixels are shared with the sheet, not copied.
 struct Snapshot {
     pieces: Vec<Piece>,
@@ -332,6 +336,34 @@ impl Sheet {
             p.laid = p.image_centre();
             p.score = None;
             p.warn = false;
+        }
+    }
+
+    /// Takes the reshaped copy of a piece's scan (seam fit). It has the same size as the one it replaces.
+    pub fn set_reshaped(&mut self, id: u32, scan: Arc<Scan>) {
+        if let Some(slot) = self.images.get_mut(&id) {
+            *slot = scan;
+            self.drop_old_pixels();
+        }
+    }
+
+    /// Past `KEEP_UNBENT` seam fits, undo steps share the scan of the newer state. A removed or replaced
+    /// piece has no newer scan under its id, so its step keeps its own.
+    fn drop_old_pixels(&mut self) {
+        let mut newer = self.images.clone();
+        let mut fits = 0;
+        for step in self.history.newest_first() {
+            let differs = step.images.iter().any(|(id, a)| newer.get(id).is_some_and(|n| !Arc::ptr_eq(a, n)));
+            if differs && fits < KEEP_UNBENT {
+                fits += 1;
+            } else if differs {
+                for (id, a) in &mut step.images {
+                    if let Some(n) = newer.get(id) {
+                        a.clone_from(n);
+                    }
+                }
+            }
+            newer.extend(step.images.iter().map(|(&id, a)| (id, Arc::clone(a))));
         }
     }
 

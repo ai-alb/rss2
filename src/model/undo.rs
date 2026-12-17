@@ -26,6 +26,11 @@ impl<T> History<T> {
         self.steps.pop_back()
     }
 
+    /// The remembered states, newest first.
+    pub fn newest_first(&mut self) -> impl Iterator<Item = &mut T> {
+        self.steps.iter_mut().rev().map(|(_, state)| state)
+    }
+
     /// What the next undo would take back.
     pub fn label(&self) -> Option<&'static str> {
         self.steps.back().map(|&(label, _)| label)

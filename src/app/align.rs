@@ -85,9 +85,7 @@ impl App {
                 self.sheet.turned = turned;
             }
             align_job::Event::Reshaped { id, scan } => {
-                if let Some(slot) = self.sheet.images.get_mut(&id) {
-                    *slot = scan;
-                }
+                self.sheet.set_reshaped(id, scan);
             }
             align_job::Event::Failed(why) => self.failures.push(why),
             // kept by the aligner itself (`Aligner::poll`)
