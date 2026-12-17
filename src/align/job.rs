@@ -287,7 +287,7 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     Ok(())
 }
 
-/// Straightens the aligned picture and evens its borders, as far as both are switched on. A seam fit
+/// Straightens the aligned picture and crops it to the scan edges, as far as both are switched on. A seam fit
 /// may have bent scans by now: their first images are close enough to measure lines and writing on.
 fn finishing(run: &Run, pieces: &mut [Piece]) -> (Option<Frame>, Vec<String>) {
     let mut notes = Vec::new();
@@ -306,12 +306,12 @@ fn finishing(run: &Run, pieces: &mut [Piece]) -> (Option<Frame>, Vec<String>) {
     if run.params.borders {
         if pieces.iter().any(|p| p.warn) {
             // a piece in the wrong place would give the wrong borders
-            notes.push("Borders not evened: check the seams first, then press Even borders.".to_string());
+            notes.push("Not cropped: check the seams first, then press Crop to scan edges.".to_string());
         } else {
-            (run.say)("Evening the borders\u{2026}".to_string());
-            match finish::even_borders(pieces, run.images) {
-                Ok((found, _)) => frame = Some(found),
-                Err(why) => notes.push(format!("Borders not evened: {why}.")),
+            (run.say)("Cropping to the scan edges\u{2026}".to_string());
+            match finish::edge_crop(pieces, run.images) {
+                Ok(found) => frame = Some(found),
+                Err(why) => notes.push(format!("Not cropped: {why}.")),
             }
         }
     }

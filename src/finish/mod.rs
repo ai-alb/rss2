@@ -153,26 +153,45 @@ pub fn turn(pieces: &mut [Piece], degrees: f64) {
     }
 }
 
-/// Canvas margins round the writing, and the border made on each side (left, top, right, bottom) in
-/// sheet pixels. All sides aim for one width: the narrowest paper margin there is now, at least
-/// `LEAST_BORDER`. No side goes past its paper (which ends at a scan's edge line where one is found),
-/// so no edge line, bed or added white gets in; a side with less paper gets the narrower border.
-pub fn even_borders(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<(Frame, [i32; 4]), &'static str> {
+/// The writing and the paper round it, in sheet pixels.
+struct Margins {
+    /// Box round the writing: left, top, right, bottom.
+    area: [f64; 4],
+    /// Paper from that box to the scan edge line, or to the end of the scans where none is found.
+    paper: [f64; 4],
+    bounds: Bounds,
+}
+
+fn margins(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<Margins, &'static str> {
     let p = picture(pieces, images, true).ok_or("there is nothing to measure")?;
     let found = content::find(&p.luma, &p.cover, &p.cut, p.w, p.h).ok_or("no writing found to measure the borders from")?;
-    let [l, t, r, b] = found.area.map(|v| v as f64 / p.k);
-    let paper = found.paper.map(|v| v as f64 / p.k);
-    let narrowest = paper.iter().copied().fold(f64::INFINITY, f64::min);
-    let aim = narrowest.max((r - l).max(b - t) * LEAST_BORDER);
-    let border = paper.map(|v| v.min(aim).floor());
+    Ok(Margins { area: found.area.map(|v| v as f64 / p.k), paper: found.paper.map(|v| v as f64 / p.k), bounds: p.bounds })
+}
+
+/// The canvas that leaves `border` (left, top, right, bottom) round the writing.
+fn framed(m: &Margins, border: [f64; 4]) -> Frame {
+    let [l, t, r, b] = m.area;
     let px = |v: f64| v.round() as i32;
-    let frame = Frame {
-        l: px(border[0] - l),
-        t: px(border[1] - t),
-        r: px(r + border[2] - p.bounds.w()),
-        b: px(b + border[3] - p.bounds.h()),
-    };
-    Ok((frame, border.map(|v| v as i32)))
+    Frame { l: px(border[0] - l), t: px(border[1] - t), r: px(r + border[2] - m.bounds.w()), b: px(b + border[3] - m.bounds.h()) }
+}
+
+/// Canvas margins that cut every side at its own scan edge and keep all the paper inside (design D26).
+pub fn edge_crop(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<Frame, &'static str> {
+    let m = margins(pieces, images)?;
+    Ok(framed(&m, m.paper.map(f64::floor)))
+}
+
+/// Canvas margins round the writing, and the border made on each side (left, top, right, bottom) in
+/// sheet pixels. All sides aim for one width: the narrowest paper margin there is now, at least
+/// `LEAST_BORDER`. No side goes past its paper, so no edge line, bed or added white gets in; a side with
+/// less paper gets the narrower border.
+pub fn even_borders(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<(Frame, [i32; 4]), &'static str> {
+    let m = margins(pieces, images)?;
+    let [l, t, r, b] = m.area;
+    let narrowest = m.paper.iter().copied().fold(f64::INFINITY, f64::min);
+    let aim = narrowest.max((r - l).max(b - t) * LEAST_BORDER);
+    let border = m.paper.map(|v| v.min(aim).floor());
+    Ok((framed(&m, border), border.map(|v| v as i32)))
 }
 
 /// How a turn is told to the user.

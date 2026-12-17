@@ -24,7 +24,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         return;
     }
     let row = columns(ui, 1);
-    let tip = "Rotate every piece upright, align all pieces, then straighten the result and even its borders.";
+    let tip = "Rotate every piece upright, align all pieces, then straighten the result and crop it to the scan edges.";
     if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {
         *action = Some(Action::AutoAll);
     }
@@ -56,8 +56,8 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
     let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
     super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
-    let tip = "Auto-Fix & Align only: after aligning, crop the stitched image so all four borders have the same width. Only blank paper is cut. Undo takes it back.";
-    super::check::checkbox(ui, &mut params.borders, "Even borders after aligning").on_hover_text(tip);
+    let tip = "Auto-Fix & Align only: after aligning, cut every side of the stitched image at its scan edge and keep all the paper inside. Undo takes it back.";
+    super::check::checkbox(ui, &mut params.borders, "Crop to scan edges after aligning").on_hover_text(tip);
     status(ui, sheet);
     if !searched.is_empty() {
         ui.label(RichText::new(searched).size(11.2).color(theme::MUTED));

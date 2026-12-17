@@ -394,6 +394,7 @@ impl App {
             Action::TurnAll(degrees) => self.turn_all(degrees),
             Action::Straighten => self.straighten(),
             Action::EvenBorders => self.even_borders(),
+            Action::EdgeCrop => self.edge_crop(),
             Action::Borders(way) => self.sheet.step_borders(way),
             Action::FrameMode => self.canvas.set_framing(!self.canvas.framing),
             Action::Grid(on) => self.canvas.grid = on,

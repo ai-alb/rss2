@@ -109,6 +109,24 @@ impl App {
         }
     }
 
+    /// "Crop to scan edges": canvas margins that end at each side's scan edge (design D26).
+    pub(super) fn edge_crop(&mut self) {
+        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+            return;
+        }
+        match finish::edge_crop(&self.sheet.pieces, &self.sheet.images) {
+            Ok(frame) => {
+                if frame != self.sheet.frame {
+                    self.sheet.remember("crop to scan edges");
+                    self.sheet.frame = frame;
+                }
+                self.canvas.fit_wanted = true;
+                self.say("Cropped to the scan edges.", Tone::Ok);
+            }
+            Err(why) => self.say(format!("Not cropped: {why}."), Tone::Bad),
+        }
+    }
+
     /// "Even borders": canvas margins that leave even borders round the writing, inside the paper (D22, D24).
     pub(super) fn even_borders(&mut self) {
         if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {

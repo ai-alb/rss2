@@ -80,6 +80,8 @@ pub enum Action {
     Straighten,
     /// Set the canvas so all four borders have one width.
     EvenBorders,
+    /// Cut every side of the canvas at its scan edge.
+    EdgeCrop,
     /// All four borders a step wider (1) or narrower (-1).
     Borders(i32),
     /// Start or end cropping the whole image with the mouse.
