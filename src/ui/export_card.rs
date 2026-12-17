@@ -169,7 +169,7 @@ fn type_dpi(s: &mut Settings, v: f64) {
 }
 
 /// The fixed foot of the sidebar (html `#sideFoot` 334-339): size line, Download, Download as PDF.
-pub fn footer(ui: &mut egui::Ui, s: &Settings, sheet: &Sheet, busy: bool, action: &mut Option<Action>) {
+pub fn footer(ui: &mut egui::Ui, s: &Settings, sheet: &Sheet, action: &mut Option<Action>) {
     let weak = sheet.pieces.iter().any(|p| p.visible && p.warn);
     let (info, bad) = match sheet.canvas() {
         Some(b) => {
@@ -180,18 +180,12 @@ pub fn footer(ui: &mut egui::Ui, s: &Settings, sheet: &Sheet, busy: bool, action
     };
     ui.label(RichText::new(info).size(10.64).color(if bad { theme::ERR } else { theme::MUTED }));
     let row = columns(ui, 1);
-    if busy {
-        if button(ui, row[0], None, "Cancel", false, "Stop the export (Esc).") {
-            *action = Some(Action::CancelExport);
-        }
-    } else {
-        if button(ui, row[0], Some(glyph::Glyph::Download), "Download", true, "Stitch the pieces and save the image (format as chosen above).") {
-            *action = Some(Action::Export);
-        }
-        let pdf = columns(ui, 1);
-        if button(ui, pdf[0], None, "Download as PDF", false, "Same image, same encoding, wrapped in a one-page PDF (not re-compressed).") {
-            *action = Some(Action::ExportPdf);
-        }
+    if button(ui, row[0], Some(glyph::Glyph::Download), "Download", true, "Stitch the pieces and save the image (format as chosen above).") {
+        *action = Some(Action::Export);
+    }
+    let pdf = columns(ui, 1);
+    if button(ui, pdf[0], None, "Download as PDF", false, "Same image, same encoding, wrapped in a one-page PDF (not re-compressed).") {
+        *action = Some(Action::ExportPdf);
     }
 }
 

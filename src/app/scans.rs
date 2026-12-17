@@ -19,6 +19,10 @@ impl App {
             self.say("Wait for the alignment to finish, or cancel it.", Tone::Plain);
             return;
         }
+        if self.exporter.busy() {
+            self.say("Wait for the export to finish.", Tone::Plain);
+            return;
+        }
         if self.loader.busy() {
             self.say("Still loading the previous scans...", Tone::Plain);
             return;

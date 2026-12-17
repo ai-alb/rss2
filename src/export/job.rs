@@ -29,11 +29,13 @@ pub enum Event {
 pub struct Exporter {
     rx: Option<Receiver<Event>>,
     cancel: Arc<AtomicBool>,
+    /// The last `Working` line, shown on the busy overlay.
+    pub doing: String,
 }
 
 impl Exporter {
     pub fn new() -> Self {
-        Self { rx: None, cancel: Arc::new(AtomicBool::new(false)) }
+        Self { rx: None, cancel: Arc::new(AtomicBool::new(false)), doing: String::new() }
     }
 
     pub fn busy(&self) -> bool {
@@ -45,6 +47,11 @@ impl Exporter {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
+    /// Asked to stop, not stopped yet.
+    pub fn cancelling(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
     /// Starts an export of these visible pieces (drawing order). `folder` is where the save dialog opens.
     pub fn start(&mut self, ctx: &egui::Context, pieces: Vec<(Piece, Arc<Scan>)>, plan: Plan, settings: Settings, folder: Option<PathBuf>, as_pdf: bool, estimate: Option<Sizes>) {
         if self.busy() {
@@ -53,6 +60,7 @@ impl Exporter {
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.cancel.store(false, Ordering::Relaxed);
+        self.doing = "Preparing export\u{2026}".to_string();
         let cancel = Arc::clone(&self.cancel);
         let ctx = ctx.clone();
         thread::spawn(move || {
@@ -79,6 +87,9 @@ impl Exporter {
         loop {
             match rx.try_recv() {
                 Ok(event) => {
+                    if let Event::Working(text) = &event {
+                        self.doing.clone_from(text);
+                    }
                     finished |= matches!(event, Event::Done { .. });
                     events.push(event);
                 }
@@ -225,6 +236,10 @@ fn export(
         dialog = dialog.set_directory(dir);
     }
     let path = dialog.save_file().ok_or(Stop::Cancelled)?;
+    // the window stays usable behind the dialog: Cancel or Esc pressed there still counts
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Stop::Cancelled);
+    }
     save(&path, &data).map_err(|e| Stop::Failed(format!("Can't save \"{}\". {e}", path.display())))?;
 
     let saved = path.file_name().map_or(file, |n| n.to_string_lossy().into_owned());

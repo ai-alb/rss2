@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Shape, Stroke};
 
-use super::{glyph, theme, toolbar};
+use super::{busy, glyph, theme, toolbar};
 use crate::model::sheet::Sheet;
 use crate::export::plan::Settings;
 use crate::view::canvas::{Canvas, Mode};
@@ -11,10 +11,12 @@ const CARD: egui::Vec2 = vec2(440.0, 200.0);
 const RADIUS: f32 = 16.0;
 
 /// Shows the stage. `dropping`: files are dragged over the window, show the overlay (html `#drop`, 141, 1052-1066).
-/// Returns true when the drop card was clicked. `enabled` is false while a question is open.
+/// Returns true when the drop card was clicked, and true when the running job's Cancel was. `working`:
+/// what that job is doing, shows the busy overlay. `enabled` is false while a question is open or a job runs.
 /// `settings` are the Export card's, the Final look follows them.
-pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut bool) -> bool {
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut bool, working: Option<&str>) -> (bool, bool) {
     let mut clicked = false;
+    let mut stop = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let area = ui.max_rect();
@@ -31,7 +33,7 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
             canvas.show(ui, area, sheet, enabled, settings);
         }
         let (w, h) = (f64::from(area.width()), f64::from(area.height()));
-        match toolbar::show(ui.ctx(), area, &mut canvas.mode, &mut canvas.outlines) {
+        match toolbar::show(ui.ctx(), area, &mut canvas.mode, &mut canvas.outlines, working.is_some()) {
             Some(toolbar::Tool::Fit) => canvas.fit(sheet, area, ppp),
             Some(toolbar::Tool::ZoomOut) => canvas.view.zoom_at(w / 2.0, h / 2.0, 0.8, ppp),
             Some(toolbar::Tool::ZoomIn) => canvas.view.zoom_at(w / 2.0, h / 2.0, 1.25, ppp),
@@ -42,8 +44,11 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
         if dropping {
             drop_overlay(ui.ctx(), area);
         }
+        if let Some(text) = working {
+            stop = busy::show(ui.ctx(), area, text);
+        }
     });
-    clicked
+    (clicked, stop)
 }
 
 /// Html `#hud`: the zoom and the size of the output canvas.

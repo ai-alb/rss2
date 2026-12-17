@@ -83,7 +83,7 @@ impl App {
             return;
         }
         // a drag on the canvas holds its own undo step, a running alignment moves the pieces
-        if self.canvas.dragging() || self.aligner.busy() {
+        if self.canvas.dragging() || self.aligner.busy() || self.exporter.busy() {
             return;
         }
         self.canvas.set_cropping(false);
@@ -99,7 +99,7 @@ impl App {
             self.say("Still loading the previous scans...", Tone::Plain);
             return;
         }
-        if self.canvas.dragging() || self.aligner.busy() {
+        if self.canvas.dragging() || self.aligner.busy() || self.exporter.busy() {
             return;
         }
         self.canvas.set_cropping(false);
@@ -233,16 +233,27 @@ impl App {
         self.estimator.start(ctx, pieces, plan, settings, sig);
     }
 
+    /// What the busy overlay says, `None` while neither an alignment nor an export runs.
+    fn working(&self) -> Option<String> {
+        let (doing, cancelling) = if self.aligner.busy() {
+            (&self.aligner.doing, self.aligner.cancelling())
+        } else if self.exporter.busy() {
+            (&self.exporter.doing, self.exporter.cancelling())
+        } else {
+            return None;
+        };
+        // a line the worker sent before it saw the flag must not hide the answer to the click
+        Some(if cancelling { "Cancelling\u{2026}".to_string() } else { doing.clone() })
+    }
+
     fn act(&mut self, ctx: &egui::Context, action: Action) {
         match action {
             Action::Export => self.export(ctx, false),
             Action::ExportPdf => self.export(ctx, true),
-            Action::CancelExport => self.exporter.cancel(),
             Action::EstimateSizes => self.estimate(ctx),
             Action::CancelEstimate => self.estimator.cancel(),
             Action::AlignSelected => self.align(ctx, false),
             Action::AlignAll => self.align(ctx, true),
-            Action::CancelAlign => self.aligner.cancel(),
             Action::AutoAll => self.auto_fix(ctx, true),
             Action::Piece(PieceAction::AutoFix) => self.auto_fix(ctx, false),
             Action::Piece(PieceAction::Replace) => {
@@ -368,13 +379,19 @@ impl eframe::App for App {
         }
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left
-        let aligning = self.aligner.busy().then_some(self.aligner.doing.as_str());
+        let locked = self.aligner.busy() || self.exporter.busy();
         let estimate_view = self.estimate_view();
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag, exporting: self.exporter.busy(), aligning, searched: &self.aligner.searched, estimate: &estimate_view };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, searched: &self.aligner.searched, estimate: &estimate_view };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
-        let free = !self.confirming && !self.aligner.busy();
-        let busy = self.aligner.busy() || self.loader.busy() || self.exporter.busy();
-        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, hovering && !busy, &mut self.help_open);
+        let working = self.working();
+        let free = !self.confirming && working.is_none();
+        let dropping = hovering && working.is_none() && !self.loader.busy();
+        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help_open, working.as_deref());
+        if stop {
+            // only one of the two runs; a flag set on the idle one is cleared at its next start
+            self.aligner.cancel();
+            self.exporter.cancel();
+        }
         if let Some(text) = self.canvas.fin.take_error() {
             self.say(text, Tone::Bad);
         }

@@ -1,5 +1,5 @@
 //! The Align card (html 260-296): align buttons, undo, rotation switch, status lines, search settings.
-//! While an alignment runs it shows the progress and Cancel instead of the buttons.
+//! While a job runs the sidebar is locked and the stage shows progress and Cancel (`busy`).
 
 use eframe::egui::{self, RichText};
 
@@ -13,16 +13,8 @@ use crate::model::sheet::Sheet;
 /// Html `#range`.
 const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Normal (\u{b1}20 %)"), (0.35, "Wide (\u{b1}35 %)")];
 
-pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option<&str>, searched: &str, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, searched: &str, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    if let Some(doing) = doing {
-        ui.label(RichText::new(doing).size(11.2).color(theme::TEXT));
-        let row = columns(ui, 1);
-        if button(ui, row[0], None, "Cancel", false, "Stop the alignment (Esc). Pieces already placed stay.") {
-            *action = Some(Action::CancelAlign);
-        }
-        return;
-    }
     let row = columns(ui, 1);
     let tip = "Rotate every piece upright, align all pieces, then straighten the result.";
     if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {

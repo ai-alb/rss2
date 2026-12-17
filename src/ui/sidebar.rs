@@ -46,10 +46,8 @@ pub struct Look<'a> {
     pub grid: bool,
     /// Where files are being dragged over the window.
     pub drag: Option<egui::Pos2>,
-    /// An export is running.
-    pub exporting: bool,
-    /// What the running alignment is doing. While there is one, only the Align card takes input.
-    pub aligning: Option<&'a str>,
+    /// An alignment, Auto-Fix or export is running: nothing here takes input (html `#side.busy`).
+    pub busy: bool,
     /// Search time of the last alignment, empty before one.
     pub searched: &'a str,
     /// The size estimate of the Export card.
@@ -70,7 +68,6 @@ pub enum Action {
     Export,
     /// The same image wrapped in a one page PDF.
     ExportPdf,
-    CancelExport,
     /// Estimate the PNG and JPEG sizes of the stitched image.
     EstimateSizes,
     CancelEstimate,
@@ -78,7 +75,6 @@ pub enum Action {
     AlignSelected,
     /// Align every visible piece.
     AlignAll,
-    CancelAlign,
     /// Turn and place every visible piece, then align them.
     AutoAll,
     /// Turn the whole image by this many degrees, clockwise.
@@ -140,14 +136,18 @@ impl Sidebar {
         self.map.forget_cells();
         let frame = egui::Frame::new().fill(theme::SURF).inner_margin(PADDING);
         egui::Panel::left("sidebar").exact_size(WIDTH).resizable(false).frame(frame).show(ui, |ui| {
+            if look.busy {
+                // html `#side.busy`: opacity .55
+                ui.multiply_opacity(0.55);
+            }
             // the foot stays in view whatever the cards show (html `#sideFoot` 72, 334-339); it is shown first so the cards get what is left
             let foot = egui::Frame::new().fill(theme::SURF).inner_margin(egui::Margin { left: PADDING, right: PADDING, top: 10, bottom: PADDING });
             egui::Panel::bottom("sidebar foot").frame(foot).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
-                if look.aligning.is_some() {
-                    ui.disable();
+                if look.busy {
+                    lock(ui);
                 }
-                export_card::footer(ui, &self.export, sheet, look.exporting, &mut action);
+                export_card::footer(ui, &self.export, sheet, &mut action);
                 let status = look.status;
                 if !status.text.is_empty() {
                     let colour = match status.tone {
@@ -162,13 +162,13 @@ impl Sidebar {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 for (i, card) in self.cards.iter_mut().enumerate() {
                     show_card(ui, card, "", |ui| {
-                        if look.aligning.is_some() && i != 1 {
-                            ui.disable();
+                        if look.busy {
+                            lock(ui);
                         }
                         if i == 0 {
                             scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
-                            align_card::body(ui, &mut self.align, sheet, look.aligning, look.searched, &mut action);
+                            align_card::body(ui, &mut self.align, sheet, look.searched, &mut action);
                         } else if i == 2 {
                             whole_card::body(ui, sheet, look, &mut self.turn_deg, &mut action);
                         } else {
@@ -184,8 +184,8 @@ impl Sidebar {
                         self.had_piece = selected.is_some();
                         if let Some((id, meta)) = selected {
                             show_card(ui, &mut self.piece, &meta, |ui| {
-                                if look.aligning.is_some() {
-                                    ui.disable();
+                                if look.busy {
+                                    lock(ui);
                                 }
                                 piece::body(ui, sheet, id, look.cropping, &mut action);
                             });
@@ -196,6 +196,12 @@ impl Sidebar {
         });
         action
     }
+}
+
+/// No input while a job runs. The panel is dimmed as a whole, so disabling adds no second fade.
+fn lock(ui: &mut egui::Ui) {
+    ui.visuals_mut().disabled_alpha = 1.0;
+    ui.disable();
 }
 
 fn show_card(ui: &mut egui::Ui, card: &mut Card, meta: &str, body: impl FnOnce(&mut egui::Ui)) {

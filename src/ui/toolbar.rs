@@ -18,14 +18,20 @@ pub enum Tool {
     Actual,
 }
 
-/// Shows the toolbar at the top left of the stage. Mode and outlines change in place.
-pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bool) -> Option<Tool> {
+/// Shows the toolbar at the top left of the stage. Mode and outlines change in place. `locked`: a job
+/// runs, nothing here takes input, Alt + wheel included.
+pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bool, locked: bool) -> Option<Tool> {
     let mut tool = None;
     let frame = bar_frame();
     egui::Area::new(egui::Id::unique("view toolbar"))
         .order(egui::Order::Foreground)
         .fixed_pos(stage.min + vec2(12.0, 12.0))
         .show(ctx, |ui| {
+            if locked {
+                // the overlay dims it already
+                ui.visuals_mut().disabled_alpha = 1.0;
+                ui.disable();
+            }
             frame.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;

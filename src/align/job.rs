@@ -57,7 +57,7 @@ pub enum Event {
 pub struct Aligner {
     rx: Option<Receiver<Event>>,
     cancel: Arc<AtomicBool>,
-    /// The last `Working` line, shown in the Align card.
+    /// The last `Working` line, shown on the busy overlay.
     pub doing: String,
     /// The graphics card of the window, for the search and the seam matching.
     pub card: Option<(wgpu::Device, wgpu::Queue)>,
@@ -74,7 +74,11 @@ impl Aligner {
 
     pub fn cancel(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
-        self.doing = "Cancelling\u{2026}".to_string();
+    }
+
+    /// Asked to stop, not stopped yet.
+    pub fn cancelling(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
     }
 
     pub fn start(&mut self, ctx: &egui::Context, task: Task, images: HashMap<u32, Arc<Scan>>, params: Params) {

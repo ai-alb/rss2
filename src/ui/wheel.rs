@@ -18,7 +18,8 @@ struct Acc {
 /// pointer is over `rect`. The scroll is taken away from the sidebar.
 fn alt_delta(ui: &egui::Ui, rect: Rect) -> Option<(f64, bool)> {
     let over = ui.ctx().input(|i| i.pointer.hover_pos()).is_some_and(|p| rect.contains(p));
-    if !over || !ui.input(|i| i.modifiers.alt) {
+    // a locked field must not change either
+    if !over || !ui.is_enabled() || !ui.input(|i| i.modifiers.alt) {
         return None;
     }
     let found = ui.input(|i| {
