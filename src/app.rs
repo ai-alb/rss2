@@ -377,6 +377,18 @@ impl eframe::App for App {
         if redo_key {
             self.redo();
         }
+        // `?` opens or closes the Help window, unless a number is being typed or the question is open
+        let help_key = !self.confirming
+            && !ctx.text_edit_focused()
+            && ui.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(e, egui::Event::Key { key: egui::Key::Questionmark, pressed: true, repeat: false, .. })
+                        || matches!(e, egui::Event::Key { key: egui::Key::Slash, pressed: true, repeat: false, modifiers, .. } if modifiers.shift)
+                })
+            });
+        if help_key {
+            self.help_open = !self.help_open;
+        }
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let locked = self.aligner.busy() || self.exporter.busy();

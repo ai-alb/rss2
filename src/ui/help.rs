@@ -1,19 +1,26 @@
 //! The Help window (html header menu 163-199, CSS 143-157) and the button that opens it. The html header
-//! is gone, so the button sits at the top right of the stage. Esc or a click outside closes the window.
+//! is gone, so the button sits at the top right of the stage. The window sits in the middle and fills the
+//! screen except a margin (user 2026-12-17, design D40). Esc, the `?` key or a click outside closes it.
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, vec2, Align, Align2, Layout, Margin, Rect, RichText, Stroke};
 
 use super::{theme, toolbar};
 
-/// Html `.pop` width 460 px, border box (CSS 148).
-const WIDTH: f32 = 460.0;
+/// Space left free around the window on every side.
+const MARGIN: f32 = 48.0;
+/// Smallest window, for a tiny screen.
+const MIN_SIDE: (f32, f32) = (320.0, 200.0);
+/// Window frame top and bottom padding.
+const PAD_Y: f32 = 16.0;
 /// Html `.pop` side padding 18 px.
 const PAD_X: f32 = 18.0;
-/// Body text, html .86 rem of 14 px.
-const BODY: f32 = 12.04;
-/// Key caps, html `kbd` .75 rem.
-const KBD: f32 = 10.5;
+/// Body text, bigger than html .86 rem of 14 px (user 2026-12-17: "make the font bigger").
+const BODY: f32 = 16.0;
+/// Key caps, bigger than html `kbd` .75 rem.
+const KBD: f32 = 13.5;
+/// Section heading, bigger than html `.hp-sec` 9.8 px.
+const HEAD: f32 = 12.5;
 /// Html `.keys` column gap.
 const KEY_GAP: f32 = 14.0;
 /// Key cap padding 7 x 2 plus border 1 x 2 (`kbd` CSS 154).
@@ -31,6 +38,7 @@ const KEYS: &[(&[&str], &str)] = &[
     (&["Ctrl", "+", "Z"], "undo last change"),
     (&["Ctrl", "+", "Y", "/", "Ctrl", "+", "Shift", "+", "Z"], "redo"),
     (&["Esc"], "leave crop mode \u{b7} cancel a running job \u{b7} close this window"),
+    (&["?"], "open or close this window"),
     (
         &["Alt", "+", "Wheel"],
         "over a dropdown: cycle its options; over a number field: change the value (Shift = 10\u{d7}); crop fields step faster the faster you scroll. A plain wheel scrolls the sidebar.",
@@ -74,21 +82,25 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool) {
         .fill(theme::SURF2)
         .stroke(Stroke::new(1.0, theme::LINE2))
         .corner_radius(12)
-        .inner_margin(Margin::symmetric(18, 16))
+        .inner_margin(Margin::symmetric(PAD_X as i8, PAD_Y as i8))
         .shadow(shadow);
-    let room = (ctx.content_rect().height() * 0.78).min(640.0).max(160.0);
+    // the window fills the screen except the margin; its inner size is what the frame leaves
+    let screen = ctx.content_rect();
+    let outer = vec2((screen.width() - 2.0 * MARGIN).max(MIN_SIDE.0), (screen.height() - 2.0 * MARGIN).max(MIN_SIDE.1));
+    let inner = vec2(outer.x - 2.0 * PAD_X - 2.0, outer.y - 2.0 * PAD_Y - 2.0);
     let window = egui::Window::new("Help")
         .id(egui::Id::unique("help window"))
         .title_bar(false)
         .resizable(false)
         .collapsible(false)
-        .anchor(Align2::RIGHT_TOP, vec2(-12.0, 56.0))
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .frame(frame)
         .show(ctx, |ui| {
-            let inner = WIDTH - 2.0 * PAD_X - 2.0;
+            ui.set_height(inner.y);
+            let inner = inner.x;
             ui.set_width(inner);
-            egui::ScrollArea::vertical().max_height(room - 32.0).auto_shrink([false, true]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 9.0;
                 heading(ui, "Keyboard & mouse");
                 ui.add_space(2.0);
                 let key_w = KEYS.iter().map(|(keys, _)| keys_width(ui, keys)).fold(0.0, f32::max);
@@ -98,7 +110,7 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool) {
                 ui.add_space(10.0);
                 heading(ui, "Tips for a good result");
                 ui.add_space(2.0);
-                ui.spacing_mut().item_spacing.y = 5.0;
+                ui.spacing_mut().item_spacing.y = 8.0;
                 for (lead, rest) in TIPS {
                     tip(ui, lead, rest);
                 }
@@ -115,9 +127,9 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool) {
     }
 }
 
-/// Html `.hp-sec`: 9.8 px, weight 700, letter spacing .08 em, upper case.
+/// Html `.hp-sec`: weight 700, letter spacing .08 em, upper case; size `HEAD` (bigger than html).
 fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).font(theme::semibold(9.8)).extra_letter_spacing(0.78).color(theme::MUTED));
+    ui.label(RichText::new(text.to_uppercase()).font(theme::semibold(HEAD)).extra_letter_spacing(1.0).color(theme::MUTED));
 }
 
 /// Width of one key cap with this text.
