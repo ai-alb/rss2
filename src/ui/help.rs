@@ -1,63 +1,49 @@
-//! The Help window (html header menu 163-199, CSS 143-157) and the button that opens it. The html header
-//! is gone, so the button sits at the top right of the stage. The window sits in the middle and fills the
-//! screen except a margin (user 2026-12-17, design D40). Esc, the `?` key or a click outside closes it.
+//! The Help window (html header menu 163-199, CSS 143-157, widened by design D42) and the button that opens it.
+//! The html header is gone, so the button sits at the top right of the stage. The window is centred, at most
+//! `MAX_SIDE` big, and scrolls. Four cards: Mouse, Keyboard, Modes, Tips; two columns when the window is wide.
+//! Esc, the Help key or a click outside closes it. Text: `help/text.rs`.
+
+mod text;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, vec2, Align, Align2, Layout, Margin, Rect, RichText, Stroke};
+use eframe::egui::{self, vec2, Align, Align2, CursorIcon, Layout, Margin, Rect, RichText, Sense, Stroke};
 
+use self::text::{Cap, Row};
 use super::{theme, toolbar};
+use crate::keys::KeyMap;
 
-/// Space left free around the window on every side.
-const MARGIN: f32 = 48.0;
+/// Largest window (design D42: 760 x 600 pt).
+const MAX_SIDE: (f32, f32) = (760.0, 600.0);
+/// Space left free around the window on every side, on a small screen.
+const MARGIN: f32 = 32.0;
 /// Smallest window, for a tiny screen.
 const MIN_SIDE: (f32, f32) = (320.0, 200.0);
-/// Window frame top and bottom padding.
-const PAD_Y: f32 = 16.0;
-/// Html `.pop` side padding 18 px.
+/// Window frame padding.
 const PAD_X: f32 = 18.0;
-/// Body text, bigger than html .86 rem of 14 px (user 2026-12-17: "make the font bigger").
-const BODY: f32 = 16.0;
-/// Key caps, bigger than html `kbd` .75 rem.
-const KBD: f32 = 13.5;
-/// Section heading, bigger than html `.hp-sec` 9.8 px.
-const HEAD: f32 = 12.5;
-/// Html `.keys` column gap.
-const KEY_GAP: f32 = 14.0;
+const PAD_Y: f32 = 14.0;
+/// Card padding.
+const CARD_PAD: f32 = 12.0;
+/// Space between cards, and between the two columns.
+const GAP: f32 = 12.0;
+/// Inner width from which the cards sit in two columns.
+const WIDE: f32 = 640.0;
+/// Body text: smaller than v0.66, still bigger than html (14 px at .86 rem).
+const BODY: f32 = 14.5;
+/// Key caps.
+const KBD: f32 = 12.5;
+/// Card heading.
+const HEAD: f32 = 11.5;
+/// Window title.
+const TITLE: f32 = 18.0;
+/// Gap between the key column and the text (html `.keys` 14 px).
+const KEY_GAP: f32 = 12.0;
 /// Key cap padding 7 x 2 plus border 1 x 2 (`kbd` CSS 154).
 const CAP_EXTRA: f32 = 16.0;
-
-/// Keys (a lone `+` or `/` is plain text) and what they do.
-const KEYS: &[(&[&str], &str)] = &[
-    (&["Drag"], "move the piece"),
-    (&["Wheel", "/", "Pinch"], "zoom"),
-    (&["Space", "+", "Drag", "/", "Middle", "+", "Drag"], "pan the canvas"),
-    (&["Arrow keys"], "nudge 1 px (Shift 10, Alt 0.2)"),
-    (&["Q", "E"], "rotate 0.1\u{b0} (Shift 1\u{b0})"),
-    (&["A", "D"], "fine rotate 0.01\u{b0}"),
-    (&["[", "]"], "previous / next piece"),
-    (&["Ctrl", "+", "Z"], "undo last change"),
-    (&["Ctrl", "+", "Y", "/", "Ctrl", "+", "Shift", "+", "Z"], "redo"),
-    (&["Esc"], "leave crop mode \u{b7} cancel a running job \u{b7} close this window"),
-    (&["?"], "open or close this window"),
-    (
-        &["Alt", "+", "Wheel"],
-        "over a dropdown: cycle its options; over a number field: change the value (Shift = 10\u{d7}); crop fields step faster the faster you scroll. A plain wheel scrolls the sidebar.",
-    ),
-    (&["F"], "fit to window"),
-    (&["C"], "crop with the mouse"),
-];
-
-/// Bold word and the rest of the tip.
-const TIPS: &[(&str, &str)] = &[
-    ("Scan:", "same DPI for every piece, at least 1 to 2 cm overlap."),
-    ("Start:", "press \"Auto-Fix All & Align\", then check the status."),
-    ("Check:", "See-through display. Doubled lines = mismatch."),
-    ("Grids:", "piece one square off? Drag it close, then \"Align selected\"."),
-    ("Files:", "PNG or JPEG."),
-];
+/// A key list wider than this share of the card goes above its text instead of beside it.
+const KEY_SHARE: f32 = 0.45;
 
 /// Shows the Help button at the top right of `stage` and, while `open`, the window under it.
-pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool) {
+pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool, map: &KeyMap) {
     let chip = egui::Area::new(egui::Id::unique("help button"))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
@@ -84,10 +70,13 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool) {
         .corner_radius(12)
         .inner_margin(Margin::symmetric(PAD_X as i8, PAD_Y as i8))
         .shadow(shadow);
-    // the window fills the screen except the margin; its inner size is what the frame leaves
     let screen = ctx.content_rect();
-    let outer = vec2((screen.width() - 2.0 * MARGIN).max(MIN_SIDE.0), (screen.height() - 2.0 * MARGIN).max(MIN_SIDE.1));
+    let outer = vec2(
+        (screen.width() - 2.0 * MARGIN).clamp(MIN_SIDE.0, MAX_SIDE.0),
+        (screen.height() - 2.0 * MARGIN).clamp(MIN_SIDE.1, MAX_SIDE.1),
+    );
     let inner = vec2(outer.x - 2.0 * PAD_X - 2.0, outer.y - 2.0 * PAD_Y - 2.0);
+    let mut close = false;
     let window = egui::Window::new("Help")
         .id(egui::Id::unique("help window"))
         .title_bar(false)
@@ -97,39 +86,135 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool) {
         .frame(frame)
         .show(ctx, |ui| {
             ui.set_height(inner.y);
-            let inner = inner.x;
-            ui.set_width(inner);
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 9.0;
-                heading(ui, "Keyboard & mouse");
-                ui.add_space(2.0);
-                let key_w = KEYS.iter().map(|(keys, _)| keys_width(ui, keys)).fold(0.0, f32::max);
-                for (keys, what) in KEYS {
-                    row(ui, keys, what, key_w, inner);
-                }
-                ui.add_space(10.0);
-                heading(ui, "Tips for a good result");
-                ui.add_space(2.0);
-                ui.spacing_mut().item_spacing.y = 8.0;
-                for (lead, rest) in TIPS {
-                    tip(ui, lead, rest);
-                }
-            });
+            ui.set_width(inner.x);
+            close = title_row(ui);
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| cards(ui, map));
         });
     if let Some(window) = window {
         let inside = window.response.rect;
         let outside = ctx.input(|i| {
             i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !inside.contains(p) && !chip_rect.contains(p))
         });
-        if outside {
+        if outside || close {
             *open = false;
         }
     }
 }
 
-/// Html `.hp-sec`: weight 700, letter spacing .08 em, upper case; size `HEAD` (bigger than html).
-fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).font(theme::semibold(HEAD)).extra_letter_spacing(1.0).color(theme::MUTED));
+/// The title and the close cross. True when the cross was clicked.
+fn title_row(ui: &mut egui::Ui) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Help").font(theme::semibold(TITLE)).color(theme::TEXT));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+            let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Close (Esc)");
+            if response.hovered() {
+                ui.painter().rect_filled(rect, 6, theme::SURF3);
+            }
+            let c = rect.center();
+            let color = if response.hovered() { theme::TEXT } else { theme::MUTED };
+            let stroke = Stroke::new(1.6, color);
+            ui.painter().line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], stroke);
+            ui.painter().line_segment([c + vec2(-5.0, 5.0), c + vec2(5.0, -5.0)], stroke);
+            clicked = response.clicked();
+        });
+    });
+    clicked
+}
+
+/// The four cards: two columns when wide, else one under the other.
+fn cards(ui: &mut egui::Ui, map: &KeyMap) {
+    ui.spacing_mut().item_spacing.y = GAP;
+    if ui.available_width() >= WIDE {
+        ui.spacing_mut().item_spacing.x = GAP;
+        ui.columns(2, |cols| {
+            card(&mut cols[0], "Mouse", |ui| rows(ui, &text::mouse()));
+            card(&mut cols[0], "Modes", |ui| notes(ui, &text::modes(map)));
+            card(&mut cols[1], "Keyboard", |ui| keyboard(ui, map));
+            card(&mut cols[1], "Tips", |ui| notes(ui, &tips()));
+        });
+    } else {
+        card(ui, "Mouse", |ui| rows(ui, &text::mouse()));
+        card(ui, "Keyboard", |ui| keyboard(ui, map));
+        card(ui, "Modes", |ui| notes(ui, &text::modes(map)));
+        card(ui, "Tips", |ui| notes(ui, &tips()));
+    }
+}
+
+fn tips() -> Vec<(String, String)> {
+    text::TIPS.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect()
+}
+
+/// A card: heading, then the content, full width.
+fn card(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
+    let width = ui.available_width();
+    egui::Frame::new()
+        .fill(theme::SURF)
+        .stroke(Stroke::new(1.0, theme::LINE))
+        .corner_radius(10)
+        .inner_margin(Margin::same(CARD_PAD as i8))
+        .show(ui, |ui| {
+            ui.set_width(width - 2.0 * CARD_PAD - 2.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(RichText::new(title.to_uppercase()).font(theme::semibold(HEAD)).extra_letter_spacing(1.0).color(theme::MUTED));
+            content(ui);
+        });
+}
+
+/// The keyboard rows and the note under them.
+fn keyboard(ui: &mut egui::Ui, map: &KeyMap) {
+    rows(ui, &text::keyboard(map));
+    ui.add(egui::Label::new(RichText::new(text::KEY_NOTE).size(BODY - 1.5).color(theme::MUTED)).wrap());
+}
+
+/// Html `.keys`: short key lists right-aligned in one column, what they do beside it. A long list goes
+/// above its text.
+fn rows(ui: &mut egui::Ui, list: &[Row]) {
+    let width = ui.available_width();
+    let limit = width * KEY_SHARE;
+    let key_w = list.iter().map(|r| keys_width(ui, &r.caps)).filter(|w| *w <= limit).fold(0.0, f32::max);
+    for r in list {
+        if keys_width(ui, &r.caps) <= limit {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.allocate_ui_with_layout(vec2(key_w, 0.0), Layout::right_to_left(Align::Center), |ui| {
+                    ui.set_width(key_w);
+                    caps(ui, &r.caps, true);
+                });
+                ui.add_space(KEY_GAP);
+                ui.allocate_ui(vec2((width - key_w - KEY_GAP).max(40.0), 0.0), |ui| what(ui, &r.what));
+            });
+        } else {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.horizontal(|ui| caps(ui, &r.caps, false));
+                what(ui, &r.what);
+            });
+        }
+    }
+}
+
+/// What a row does.
+fn what(ui: &mut egui::Ui, text: &str) {
+    ui.add(egui::Label::new(RichText::new(text).size(BODY).color(theme::MUTED)).wrap());
+}
+
+/// Bold lead and the rest, as a bulleted list (html `.tips`).
+fn notes(ui: &mut egui::Ui, list: &[(String, String)]) {
+    for (lead, rest) in list {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(2.0);
+            ui.label(RichText::new("\u{2022}").size(BODY).color(theme::MUTED));
+            ui.add_space(8.0);
+            let mut job = LayoutJob::default();
+            job.append(lead, 0.0, TextFormat::simple(theme::semibold(BODY), theme::TEXT));
+            job.append(&format!(" {rest}"), 0.0, TextFormat::simple(theme::regular(BODY), theme::MUTED));
+            ui.add(egui::Label::new(job).wrap());
+        });
+    }
 }
 
 /// Width of one key cap with this text.
@@ -137,64 +222,45 @@ fn cap_width(ui: &egui::Ui, text: &str) -> f32 {
     ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::monospace(KBD), theme::TEXT).size().x + CAP_EXTRA
 }
 
-/// Natural width of a key list (html `dt`: no wrap, 4 px gap).
-fn keys_width(ui: &egui::Ui, keys: &[&str]) -> f32 {
-    let widths: f32 = keys
+/// Natural width of a key list (4 px gap).
+fn keys_width(ui: &egui::Ui, list: &[Cap]) -> f32 {
+    let widths: f32 = list
         .iter()
-        .map(|k| {
-            if matches!(*k, "+" | "/") {
-                ui.painter().layout_no_wrap((*k).to_owned(), theme::regular(BODY), theme::MUTED).size().x
-            } else {
-                cap_width(ui, k)
-            }
+        .map(|c| match c {
+            Cap::Sep(t) => ui.painter().layout_no_wrap((*t).to_owned(), theme::regular(BODY), theme::MUTED).size().x,
+            Cap::Key(t) => cap_width(ui, t),
         })
         .sum();
-    widths + 4.0 * keys.len().saturating_sub(1) as f32
+    widths + 4.0 * list.len().saturating_sub(1) as f32
 }
 
-/// Html `.keys` row: keys right-aligned in a column as wide as the widest row, what they do beside it.
-fn row(ui: &mut egui::Ui, keys: &[&str], what: &str, key_w: f32, inner: f32) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.allocate_ui_with_layout(vec2(key_w, 0.0), Layout::right_to_left(Align::Center), |ui| {
-            ui.set_width(key_w);
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for key in keys.iter().rev() {
-                if matches!(*key, "+" | "/") {
-                    ui.label(RichText::new(*key).size(BODY).color(theme::MUTED));
-                } else {
-                    kbd(ui, key);
-                }
-            }
-        });
-        ui.add_space(KEY_GAP);
-        ui.allocate_ui(vec2((inner - key_w - KEY_GAP).max(40.0), 0.0), |ui| {
-            ui.add(egui::Label::new(RichText::new(what).size(BODY).color(theme::MUTED)).wrap());
-        });
-    });
+/// Draws the caps in order. `reversed`: the layout runs right to left, so the list goes backwards.
+fn caps(ui: &mut egui::Ui, list: &[Cap], reversed: bool) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let mut one = |ui: &mut egui::Ui, c: &Cap| match c {
+        Cap::Sep(t) => {
+            ui.label(RichText::new(*t).size(BODY).color(theme::MUTED));
+        }
+        Cap::Key(t) => kbd(ui, t),
+    };
+    if reversed {
+        for c in list.iter().rev() {
+            one(ui, c);
+        }
+    } else {
+        for c in list {
+            one(ui, c);
+        }
+    }
 }
 
-/// Html `.tips` item: disc, bold lead in the text colour, rest muted.
-fn tip(ui: &mut egui::Ui, lead: &str, rest: &str) {
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(6.0);
-        ui.label(RichText::new("\u{2022}").size(BODY).color(theme::MUTED));
-        ui.add_space(8.0);
-        let mut job = LayoutJob::default();
-        job.append(lead, 0.0, TextFormat::simple(theme::semibold(BODY), theme::TEXT));
-        job.append(&format!(" {rest}"), 0.0, TextFormat::simple(theme::regular(BODY), theme::MUTED));
-        ui.add(egui::Label::new(job).wrap());
-    });
-}
-
-/// One key cap: 600 weight monospace, border 1 px with 2 px at the bottom (html `kbd`).
+/// One key cap: monospace, border 1 px with 2 px at the bottom (html `kbd`).
 fn kbd(ui: &mut egui::Ui, text: &str) {
     let shown = egui::Frame::new()
         .fill(theme::SURF3)
         .stroke(Stroke::new(1.0, theme::LINE2))
         .corner_radius(6)
-        .inner_margin(Margin { left: 7, right: 7, top: 4, bottom: 5 })
+        .inner_margin(Margin { left: 7, right: 7, top: 3, bottom: 4 })
         .show(ui, |ui| {
             ui.label(RichText::new(text).monospace().size(KBD).color(theme::TEXT));
         });

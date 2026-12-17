@@ -23,7 +23,7 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
         let area = ui.max_rect();
         let ppp = f64::from(ui.ctx().pixels_per_point());
         // the Help button is there with or without scans
-        super::help::show(ui.ctx(), area, help);
+        super::help::show(ui.ctx(), area, help, map);
         if sheet.pieces.is_empty() {
             canvas.fin.release();
             let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));

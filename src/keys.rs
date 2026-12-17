@@ -90,3 +90,20 @@ impl KeyMap {
         self.keys[act as usize]
     }
 }
+
+/// What a key cap in the Help window says for `key`. Words, not arrow glyphs: the fonts may lack the glyphs.
+pub fn label(key: Key) -> String {
+    let text = match key {
+        Key::ArrowLeft => "Left",
+        Key::ArrowRight => "Right",
+        Key::ArrowUp => "Up",
+        Key::ArrowDown => "Down",
+        Key::Space => "Space",
+        Key::Escape => "Esc",
+        Key::Questionmark => "?",
+        Key::OpenBracket => "[",
+        Key::CloseBracket => "]",
+        other => other.name(),
+    };
+    text.to_owned()
+}
