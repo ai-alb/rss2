@@ -199,19 +199,17 @@ impl App {
     fn estimate_view(&self) -> EstimateView {
         let settings = &self.sidebar.export;
         let blocked = self.estimate_blocked();
-        let mut lines = Vec::new();
+        let mut rows = Vec::new();
+        let mut notes = Vec::new();
         let mut outdated = false;
         if let Some((made, sizes)) = self.estimator.last {
             let now = self.sheet.canvas().map(|b| estimate::signature(&self.sheet, settings, &Plan::new(b, settings.scale)));
             outdated = now != Some(made);
-            lines = estimate::lines(&sizes, settings);
-            if outdated {
-                lines.insert(0, "Outdated: the layout or a setting changed.".to_string());
-            }
+            (rows, notes) = estimate::rows(&sizes, settings);
         }
         let running = self.estimator.busy();
         // the running estimate itself blocks nothing here: `running` swaps the button
-        EstimateView { enabled: blocked.is_none() && !running, running, hint: blocked.unwrap_or("").to_string(), lines, outdated }
+        EstimateView { enabled: blocked.is_none() && !running, running, hint: blocked.unwrap_or("").to_string(), rows, notes, outdated }
     }
 
     /// Draws a few strips of the stitched image and guesses the file sizes, on a worker thread.

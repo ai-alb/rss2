@@ -167,21 +167,31 @@ fn mb(bytes: usize) -> String {
     format!("{:.1}", bytes as f64 / 1_048_576.0)
 }
 
-fn line(name: &str, r: Range) -> String {
-    format!("{name} \u{2248} {} MB ({} to {})", mb(r.mid()), mb(r.low), mb(r.high))
+/// One result row on the Export card: a format, its size, the range, and whether it is the smaller file.
+pub struct Row {
+    pub name: String,
+    pub size: String,
+    pub range: String,
+    pub smaller: bool,
 }
 
-/// The lines under the Estimate button.
-pub fn lines(sizes: &Sizes, s: &Settings) -> Vec<String> {
+fn row(name: &str, r: Range, smaller: bool) -> Row {
+    Row { name: name.to_string(), size: format!("{} MB", mb(r.mid())), range: format!("{} to {} MB", mb(r.low), mb(r.high)), smaller }
+}
+
+/// The rows and the notes under the Estimate button.
+pub fn rows(sizes: &Sizes, s: &Settings) -> (Vec<Row>, Vec<String>) {
     let png = if s.clean && !s.gray { "PNG (clean palette)" } else { "PNG" };
-    let mut out = vec![line(png, sizes.png), line("JPEG at 95 %", sizes.jpeg)];
+    let png_smaller = sizes.png.mid() <= sizes.jpeg.mid();
+    let out = vec![row(png, sizes.png, png_smaller), row("JPEG at 95 %", sizes.jpeg, !png_smaller)];
+    let mut notes = Vec::new();
     if s.format != Format::Png {
         let max = (s.max_mb.max(1.0) * 1_048_576.0) as usize;
         if sizes.jpeg.mid() > max {
-            out.push(format!("JPEG is over your {} MB limit: the export lowers the quality.", mb(max)));
+            notes.push(format!("JPEG is over your {} MB limit: the export lowers the quality.", mb(max)));
         }
     }
-    out
+    (out, notes)
 }
 
 pub enum Outcome {

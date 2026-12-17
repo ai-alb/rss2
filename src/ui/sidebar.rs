@@ -155,7 +155,7 @@ impl Sidebar {
                         Tone::Ok => theme::OK,
                         Tone::Bad => theme::ERR,
                     };
-                    ui.label(RichText::new(&status.text).size(11.2).color(colour));
+                    ui.label(RichText::new(&status.text).size(12.6).color(colour));
                 }
             });
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

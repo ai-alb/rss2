@@ -1,11 +1,12 @@
 //! The Export card (html 298-332) and the foot of the sidebar with the size line and the Download buttons (html 334-339).
 //! Size, colour, format, name, paper levelling, clean scan noise, seam, DPI, max size.
 
-use eframe::egui::{self, Rect, RichText, UiBuilder};
+use eframe::egui::{self, vec2, Align2, CursorIcon, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 
 use super::piece::{button, columns, labelled, number, number_with, Wheel};
 use super::sidebar::{self, Action};
 use super::{glyph, theme};
+use crate::export::estimate::Row;
 use crate::export::plan::{Format, Plan, Seam, Settings, BOOSTS, COLOURS, SCALES};
 use crate::model::sheet::Sheet;
 
@@ -19,9 +20,11 @@ pub struct EstimateView {
     pub running: bool,
     /// Why the button is off, empty when it is on.
     pub hint: String,
-    /// The last estimate, as lines of text.
-    pub lines: Vec<String>,
-    /// The layout or a setting changed since the lines were made.
+    /// The last estimate: one row per format.
+    pub rows: Vec<Row>,
+    /// Extra remarks under the rows.
+    pub notes: Vec<String>,
+    /// The layout or a setting changed since the rows were made.
     pub outdated: bool,
 }
 
@@ -86,26 +89,76 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
     });
 }
 
-/// The Estimate sizes button with its lines (design D34): the file sizes of PNG and JPEG for the stitched image.
+/// The Estimate sizes button with its result (design D34): the file sizes of PNG and JPEG for the stitched image.
 fn estimate_block(ui: &mut egui::Ui, est: &EstimateView, action: &mut Option<Action>) {
     ui.add_enabled_ui(est.enabled || est.running, |ui| {
-        let row = columns(ui, 1);
         let (text, tip, ask) = if est.running {
             ("Stop estimate", "Stop the size estimate (Esc).", Action::CancelEstimate)
         } else {
-            ("Estimate sizes", "Draw a few strips of the stitched image and guess the PNG and JPEG file sizes. Run it after the scans are stitched.", Action::EstimateSizes)
+            let again = est.outdated && !est.rows.is_empty();
+            let text = if again { "Estimate sizes again" } else { "Estimate sizes" };
+            (text, "Draw a few strips of the stitched image and guess the PNG and JPEG file sizes. Run it after the scans are stitched.", Action::EstimateSizes)
         };
-        if button(ui, row[0], None, text, false, tip) {
+        if big_button(ui, text, tip) {
             *action = Some(ask);
         }
     });
     if !est.hint.is_empty() && !est.running {
-        ui.label(RichText::new(&est.hint).size(10.36).color(theme::MUTED));
+        ui.label(RichText::new(&est.hint).size(11.5).color(theme::MUTED));
     }
-    let colour = if est.outdated { theme::WARN } else { theme::MUTED };
-    for line in &est.lines {
-        ui.label(RichText::new(line).size(10.64).color(colour));
+    if est.rows.is_empty() {
+        return;
     }
+    let edge = if est.outdated { theme::WARN } else { theme::LINE2 };
+    egui::Frame::new().fill(theme::SURF2).stroke(Stroke::new(1.0, edge)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 3.0;
+        if est.outdated {
+            ui.label(RichText::new("Outdated: the layout or a setting changed.").font(theme::semibold(11.5)).color(theme::WARN));
+            ui.add_space(2.0);
+        }
+        for (i, r) in est.rows.iter().enumerate() {
+            if i > 0 {
+                ui.add_space(6.0);
+            }
+            let size = if est.outdated { theme::MUTED } else if r.smaller { theme::OK } else { theme::TEXT };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&r.name).font(theme::semibold(12.6)).color(theme::TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(&r.size).font(theme::semibold(17.0)).color(size));
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&r.range).size(11.5).color(theme::MUTED));
+                if r.smaller && !est.outdated {
+                    ui.label(RichText::new("smaller file").font(theme::semibold(11.5)).color(theme::OK));
+                }
+            });
+        }
+        for note in &est.notes {
+            ui.add_space(4.0);
+            ui.label(RichText::new(note).size(11.5).color(theme::WARN));
+        }
+    });
+}
+
+/// A tall accent-tinted button over the full width: the one action of the card that needs to be seen.
+fn big_button(ui: &mut egui::Ui, text: &str, tip: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+    let on = ui.is_enabled();
+    let (fill, line, colour) = if !on {
+        (theme::SURF2, theme::LINE, theme::MUTED)
+    } else if response.is_pointer_button_down_on() {
+        (theme::mix(theme::ACCENT, theme::SURF2, 0.55), theme::ACCENT_TEXT, egui::Color32::WHITE)
+    } else if response.hovered() {
+        (theme::mix(theme::ACCENT, theme::SURF2, 0.42), theme::ACCENT_TEXT, egui::Color32::WHITE)
+    } else {
+        (theme::mix(theme::ACCENT, theme::SURF2, 0.28), theme::ACCENT, theme::ACCENT_TEXT)
+    };
+    let painter = ui.painter();
+    painter.rect(rect, 8.0, fill, Stroke::new(1.5, line), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(13.5), colour);
+    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked()
 }
 
 /// A value typed into the DPI field stays, whatever the next scans state.
