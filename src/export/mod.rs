@@ -8,3 +8,4 @@ pub mod level;
 pub mod pdf;
 pub mod pixels;
 pub mod plan;
+pub mod preview;

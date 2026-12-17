@@ -26,7 +26,7 @@ pub enum Stop {
 
 /// One piece ready to be drawn: its pixels and where they sit in the output.
 pub struct Layer {
-    data: PieceData,
+    data: Arc<PieceData>,
     /// Centre in output pixels.
     cx: f64,
     cy: f64,
@@ -49,7 +49,8 @@ pub struct Layer {
 }
 
 impl Layer {
-    fn new(data: PieceData, centre: (f64, f64), turn: (f64, f64), half: (f64, f64), nearest: bool) -> Self {
+    /// `turn` is (sine, cosine) of the piece's turn, `half` its half size in output pixels.
+    pub(super) fn new(data: Arc<PieceData>, centre: (f64, f64), turn: (f64, f64), half: (f64, f64), nearest: bool) -> Self {
         let ((cx, cy), (s, c), (hw, hh)) = (centre, turn, half);
         let ex = c.abs() * hw + s.abs() * hh;
         let ey = s.abs() * hw + c.abs() * hh;
@@ -150,11 +151,11 @@ pub fn layers(
                 2 => (0.0, -1.0),
                 _ => (-1.0, 0.0),
             };
-            out.push(Layer::new(data, (cx, cy), turn, half, true));
+            out.push(Layer::new(Arc::new(data), (cx, cy), turn, half, true));
         } else {
             let (s, c) = p.rot.to_radians().sin_cos();
             let centre = ((p.x - plan.min_x) * sc, (p.y - plan.min_y) * sc);
-            out.push(Layer::new(data, centre, (s, c), half, false));
+            out.push(Layer::new(Arc::new(data), centre, (s, c), half, false));
         }
     }
     Ok(out)

@@ -4,25 +4,28 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Shap
 
 use super::{glyph, theme, toolbar};
 use crate::model::sheet::Sheet;
-use crate::view::canvas::Canvas;
+use crate::export::plan::Settings;
+use crate::view::canvas::{Canvas, Mode};
 
 const CARD: egui::Vec2 = vec2(440.0, 200.0);
 const RADIUS: f32 = 16.0;
 
 /// Shows the stage. Returns true when the drop card was clicked. `enabled` is false while a question is open.
-pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool) -> bool {
+/// `settings` are the Export card's, the Final look follows them.
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings) -> bool {
     let mut clicked = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let area = ui.max_rect();
         let ppp = f64::from(ui.ctx().pixels_per_point());
         if sheet.pieces.is_empty() {
+            canvas.fin.release();
             let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));
             drop_card(ui.painter(), card);
             let response = ui.interact(card, ui.make_persistent_id("drop card"), Sense::click());
             clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
         } else {
-            canvas.show(ui, area, sheet, enabled);
+            canvas.show(ui, area, sheet, enabled, settings);
         }
         let (w, h) = (f64::from(area.width()), f64::from(area.height()));
         match toolbar::show(ui.ctx(), area, &mut canvas.mode, &mut canvas.outlines) {
@@ -43,6 +46,13 @@ fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
     let mut text = format!("zoom {:.digits$} %", canvas.view.percent(ppp));
     if let Some(b) = sheet.bounds() {
         text.push_str(&format!(" \u{b7} canvas {} \u{d7} {} px", b.w().ceil(), b.h().ceil()));
+    }
+    if canvas.mode == Mode::Final {
+        if canvas.cropping {
+            text.push_str(" \u{b7} final look is off while cropping");
+        } else if canvas.fin.busy {
+            text.push_str(" \u{b7} rendering final look\u{2026}");
+        }
     }
     text
 }

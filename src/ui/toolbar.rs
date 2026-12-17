@@ -62,7 +62,7 @@ pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bo
 }
 
 fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
-    let tip = "Display mode. Normal: top piece wins. See-through: pieces multiplied, best for checking alignment.";
+    let tip = "Display mode. Normal: top piece wins. See-through: pieces multiplied, best for checking alignment. Final look: live preview of the export.";
     ui.scope(|ui| {
         let radius = egui::CornerRadius::same(8);
         let widgets = &mut ui.style_mut().visuals.widgets;
@@ -75,6 +75,7 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
         let label = match mode {
             Mode::Normal => "Normal (top wins)",
             Mode::SeeThrough => "See-through",
+            Mode::Final => "Final look",
         };
         let _ = egui::ComboBox::from_id_salt("display mode")
             .selected_text(egui::RichText::new(label).size(FONT))
@@ -82,6 +83,7 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
             .show_ui(ui, |ui| {
                 ui.selectable_value(mode, Mode::Normal, "Normal (top wins)");
                 ui.selectable_value(mode, Mode::SeeThrough, "See-through");
+                ui.selectable_value(mode, Mode::Final, "Final look");
             })
             .response
             .on_hover_text(tip);

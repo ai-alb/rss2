@@ -8,7 +8,9 @@ use eframe::egui_wgpu;
 
 use super::camera::View;
 use super::crop::{self, Edges};
+use super::fin::Fin;
 use super::gpu::{Draw, Frame};
+use crate::export::plan::Settings;
 use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
 use crate::ui::theme;
@@ -30,6 +32,8 @@ pub enum Mode {
     Normal,
     /// Pieces multiplied: ink of overlapping scans shows darker, doubled lines mean a mismatch.
     SeeThrough,
+    /// The export's look (blend, levelling, grey or clean palette) drawn over the pieces, html `final`.
+    Final,
 }
 
 enum Drag {
@@ -47,11 +51,13 @@ pub struct Canvas {
     /// Crop with the mouse: the selected piece shows its whole image and its crop edges can be dragged.
     pub cropping: bool,
     drag: Option<Drag>,
+    /// The Final look: its render and picture.
+    pub fin: Fin,
 }
 
 impl Canvas {
     pub fn new() -> Self {
-        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, cropping: false, drag: None }
+        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, cropping: false, drag: None, fin: Fin::new() }
     }
 
     /// True while the mouse holds something on the canvas.
@@ -84,8 +90,9 @@ impl Canvas {
         }
     }
 
-    /// Draws the sheet and handles input. `enabled` is false while a question is open.
-    pub fn show(&mut self, ui: &mut egui::Ui, stage: Rect, sheet: &mut Sheet, enabled: bool) {
+    /// Draws the sheet and handles input. `enabled` is false while a question is open. `settings` are the
+    /// Export card's, the Final look follows them.
+    pub fn show(&mut self, ui: &mut egui::Ui, stage: Rect, sheet: &mut Sheet, enabled: bool, settings: &Settings) {
         let ppp = f64::from(ui.ctx().pixels_per_point());
         if self.fit_wanted {
             self.fit_wanted = false;
@@ -101,6 +108,12 @@ impl Canvas {
             self.pointer(ui, &response, stage, sheet);
             self.wheel(ui, &response, stage, ppp);
             self.keys(ui, stage, sheet, ppp);
+        }
+        if self.mode != Mode::Final {
+            // html 1045: leaving the mode frees the picture and stops the render
+            self.fin.release();
+        } else if !self.cropping && sheet.pieces.iter().any(|p| p.visible) {
+            self.fin.step(ui.ctx(), stage, self.view, ppp, sheet, settings);
         }
         self.draw(ui, stage, sheet, ppp);
     }
@@ -348,6 +361,13 @@ impl Canvas {
         }
         let alive = sheet.pieces.iter().map(|p| p.id).collect();
         painter.add(egui_wgpu::Callback::new_paint_callback(stage, Frame { draws, alive, multiply }));
+        // the export's look over the plain pieces, once it is ready (html 734-737); not while cropping
+        if self.mode == Mode::Final && !self.cropping {
+            if let Some((texture, [x, y, w, h])) = self.fin.ready() {
+                let rect = Rect::from_two_pos(at(x, y), at(x + w, y + h));
+                painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        }
         if let Some(p) = cropped {
             crop::overlay(&painter, p, &at);
         }

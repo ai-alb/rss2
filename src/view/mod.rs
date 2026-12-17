@@ -3,4 +3,5 @@
 pub mod camera;
 pub mod canvas;
 pub mod crop;
+pub mod fin;
 pub mod gpu;
