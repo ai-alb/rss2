@@ -39,8 +39,9 @@ pub fn box_blur(gray: &Gray, r: usize) -> Vec<f32> {
             }
             let add = (y + r + 1).min(h - 1) * w;
             let drop = y.saturating_sub(r) * w;
-            for (x, sum) in sums.iter_mut().enumerate() {
-                *sum += f64::from(tmp[add + x]) - f64::from(tmp[drop + x]);
+            // zipped, not indexed: no bounds test per value, so the loop uses the vector unit
+            for ((sum, &new), &old) in sums.iter_mut().zip(&tmp[add..add + w]).zip(&tmp[drop..drop + w]) {
+                *sum += f64::from(new) - f64::from(old);
             }
         }
     }

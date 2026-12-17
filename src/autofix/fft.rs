@@ -2,6 +2,9 @@
 
 use std::f64::consts::TAU;
 
+/// Columns copied out together by `square`: eight f64 are one cache line.
+const COLUMNS: usize = 8;
+
 /// Twiddle factors for one power-of-two length.
 pub struct Fft {
     n: usize,
@@ -61,14 +64,25 @@ impl Fft {
         for (r, i) in re.chunks_mut(n).zip(im.chunks_mut(n)).take(rows) {
             self.line(r, i, inverse);
         }
-        let (mut cr, mut ci) = (vec![0.0; n], vec![0.0; n]);
-        for x in 0..n {
+        // The columns, several at a time: each is copied into a row of its own, transformed there and
+        // copied back. One column alone reads a whole cache line for one value, over and over.
+        let wide = COLUMNS.min(n);
+        let (mut cr, mut ci) = (vec![0.0; n * wide], vec![0.0; n * wide]);
+        for x0 in (0..n).step_by(wide) {
             for y in 0..n {
-                (cr[y], ci[y]) = (re[y * n + x], im[y * n + x]);
+                let at = y * n + x0;
+                for (c, (&r, &i)) in re[at..at + wide].iter().zip(&im[at..at + wide]).enumerate() {
+                    (cr[c * n + y], ci[c * n + y]) = (r, i);
+                }
             }
-            self.line(&mut cr, &mut ci, inverse);
+            for (r, i) in cr.chunks_mut(n).zip(ci.chunks_mut(n)) {
+                self.line(r, i, inverse);
+            }
             for y in 0..n {
-                (re[y * n + x], im[y * n + x]) = (cr[y], ci[y]);
+                let at = y * n + x0;
+                for (c, (r, i)) in re[at..at + wide].iter_mut().zip(&mut im[at..at + wide]).enumerate() {
+                    (*r, *i) = (cr[c * n + y], ci[c * n + y]);
+                }
             }
         }
     }

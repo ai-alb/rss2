@@ -34,9 +34,15 @@ pub enum Slot {
     Copies,
     /// The upside-down check of the finished layout.
     Flip,
+    /// Blurred grey copies of the joint solve.
+    Blur,
+    /// Making blocks and windows on the processor, added up over the threads.
+    Cut,
+    /// Matching them, added up over the threads.
+    Correlate,
 }
 
-static NANOS: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
+static NANOS: [AtomicU64; 17] = [const { AtomicU64::new(0) }; 17];
 static CALLS: AtomicU64 = AtomicU64::new(0);
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -84,15 +90,21 @@ pub fn take() -> Vec<String> {
             secs(Slot::Fit),
             secs(Slot::Settle)
         ));
+        lines.push(format!(
+            "Matching, added up over the threads: making blocks + windows {:.2} s, correlating {:.2} s",
+            secs(Slot::Cut),
+            secs(Slot::Correlate)
+        ));
     }
-    let other = [Slot::Copies, Slot::Planes, Slot::Final, Slot::Flip];
+    let other = [Slot::Copies, Slot::Planes, Slot::Final, Slot::Flip, Slot::Blur];
     if other.iter().any(|&slot| NANOS[slot as usize].load(Relaxed) > 0) {
         lines.push(format!(
-            "Other parts: grey copies for align {:.2} s, seam grey planes {:.2} s, final redraw {:.2} s (inside redraw), flip check {:.2} s",
+            "Other parts: grey copies for align {:.2} s, seam grey planes {:.2} s, final redraw {:.2} s (inside redraw), flip check {:.2} s, joint solve blur {:.2} s",
             secs(Slot::Copies),
             secs(Slot::Planes),
             secs(Slot::Final),
-            secs(Slot::Flip)
+            secs(Slot::Flip),
+            secs(Slot::Blur)
         ));
     }
     if let Ok(mut notes) = NOTES.lock() {

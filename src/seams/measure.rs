@@ -136,18 +136,18 @@ fn measure_inner(
     }
     let began = Instant::now();
     let found = on_threads(picked.len(), cancel, |i| {
-        let found = match keep_windows {
-            Some(kept) => {
-                let blk = picked[i];
-                let tpl = block::template(sb, blk.x, blk.y, tt);
-                let win = kept.get((blk.x, blk.y), r, || block::window(&sa[blk.anchor], &blk, r, s));
-                block::match_block(&tpl, &win, tt, rr)
-            }
-            None => {
-                let (tpl, win) = pair(i);
-                block::match_block(&tpl, &win, tt, rr)
-            }
+        let blk = picked[i];
+        let cutting = Instant::now();
+        let tpl = block::template(sb, blk.x, blk.y, tt);
+        let cut = || block::window(&sa[blk.anchor], &blk, r, s);
+        let win = match keep_windows {
+            Some(kept) => kept.get((blk.x, blk.y), r, cut),
+            None => Arc::new(cut()),
         };
+        crate::diag::add(crate::diag::Slot::Cut, cutting.elapsed());
+        let correlating = Instant::now();
+        let found = block::match_block(&tpl, &win, tt, rr);
+        crate::diag::add(crate::diag::Slot::Correlate, correlating.elapsed());
         found.map(|m| hit(i, m))
     })?;
     crate::diag::add(crate::diag::Slot::Match, began.elapsed());

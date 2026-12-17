@@ -34,14 +34,23 @@ impl Cache {
         Arc::clone(made)
     }
 
-    /// `blurred` of several pieces, the missing ones made at the same time.
-    pub fn blurred_each(&mut self, list: &[(&Piece, &Scan)], f: f64, r: usize) -> Vec<Arc<Vec<f32>>> {
+    /// Makes the blurred copies that are missing, of all `list` at all `radii`, at the same time.
+    pub fn blur_ahead(&mut self, list: &[(&Piece, &Scan)], f: f64, radii: &[usize]) {
         let grays: Vec<Arc<Gray>> = list.iter().map(|&(p, scan)| self.gray(p, scan, f)).collect();
-        let missing: Vec<usize> = (0..list.len()).filter(|&i| !self.blurred.contains_key(&(list[i].0.id, f.to_bits(), r))).collect();
-        let made = crate::par::map(missing.len(), |k| polish::box_blur(&grays[missing[k]], r));
-        for (i, blur) in missing.into_iter().zip(made) {
+        let missing: Vec<(usize, usize)> = radii
+            .iter()
+            .flat_map(|&r| (0..list.len()).map(move |i| (i, r)))
+            .filter(|&(i, r)| !self.blurred.contains_key(&(list[i].0.id, f.to_bits(), r)))
+            .collect();
+        let made = crate::par::map(missing.len(), |k| polish::box_blur(&grays[missing[k].0], missing[k].1));
+        for ((i, r), blur) in missing.into_iter().zip(made) {
             self.blurred.insert((list[i].0.id, f.to_bits(), r), Arc::new(blur));
         }
+    }
+
+    /// `blurred` of several pieces, the missing ones made at the same time.
+    pub fn blurred_each(&mut self, list: &[(&Piece, &Scan)], f: f64, r: usize) -> Vec<Arc<Vec<f32>>> {
+        self.blur_ahead(list, f, &[r]);
         list.iter().map(|&(p, scan)| self.blurred(p, scan, f, r)).collect()
     }
 

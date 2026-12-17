@@ -343,9 +343,14 @@ pub fn solve(run: &mut Run, pieces: &[Piece], levels: &[(usize, usize)]) -> Resu
     let start: Vec<Pose> = pieces.iter().map(|p| Pose { x: p.x, y: p.y, th: p.rot.to_radians() }).collect();
     let mut poses = start.clone();
     let (mut first, mut last): (Option<f64>, Option<f64>) = (None, None);
+    let list: Vec<(&Piece, &Scan)> = pieces.iter().zip(&scans).map(|(p, scan)| (p, &**scan)).collect();
+    // the blurred copies of every level at once: each is made from the grey copy alone
+    let radii: Vec<usize> = levels.iter().map(|&(radius, _)| radius).collect();
+    let began = std::time::Instant::now();
+    run.cache.blur_ahead(&list, f, &radii);
+    crate::diag::add(crate::diag::Slot::Blur, began.elapsed());
     for &(radius, iterations) in levels {
         check(run)?;
-        let list: Vec<(&Piece, &Scan)> = pieces.iter().zip(&scans).map(|(p, scan)| (p, &**scan)).collect();
         let blur = run.cache.blurred_each(&list, f, radius);
         // the samples are chosen once per level, at the poses it starts with
         let mut active: Vec<Pair> = crate::par::map(index.len(), |k| {
