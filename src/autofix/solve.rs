@@ -1,8 +1,9 @@
 //! Every piece's quarter turn and first place, from matching the pieces against each other
 //! (html `afUp`, `afSolve`, 3096-3177).
 
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+use std::thread;
 
 use super::bed::PageBox;
 use super::mask::edge_map;
@@ -62,14 +63,13 @@ struct Edge {
 /// Map pairs are made when first asked for.
 struct Maps {
     scale: f64,
-    made: Vec<[Option<Rc<Mask>>; 4]>,
+    made: Vec<[OnceLock<Mask>; 4]>,
 }
 
 impl Maps {
-    fn get(&mut self, nodes: &[Node], k: usize, turn: u32) -> Rc<Mask> {
+    fn get(&self, nodes: &[Node], k: usize, turn: u32) -> &Mask {
         let n = &nodes[k];
-        let scale = self.scale;
-        Rc::clone(self.made[k][(turn / 90 % 4) as usize].get_or_insert_with(|| Rc::new(edge_map(n.pic, n.w, n.h, &n.page, turn, scale))))
+        self.made[k][(turn / 90 % 4) as usize].get_or_init(|| edge_map(n.pic, n.w, n.h, &n.page, turn, self.scale))
     }
 }
 
@@ -103,16 +103,15 @@ fn find(group: &mut [usize], mut k: usize) -> usize {
     k
 }
 
-fn pair(nodes: &[Node], maps: &mut Maps, a: usize, b: usize) -> Edge {
+fn pair(nodes: &[Node], maps: &Maps, a: usize, b: usize) -> Edge {
     let base = maps.get(nodes, a, 0);
-    let others: Vec<Rc<Mask>> = (0..4).map(|t| maps.get(nodes, b, t * 90)).collect();
-    let refs: Vec<&Mask> = others.iter().map(Rc::as_ref).collect();
-    let (n, corr) = shift::raw(&base, &refs);
+    let refs: Vec<&Mask> = (0..4).map(|t| maps.get(nodes, b, t * 90)).collect();
+    let (n, corr) = shift::raw(base, &refs);
     let mut edge = Edge { a, b, turn: 0, score: 0.0, lead: 0.0, strip: MAX_STRIP, weak: true };
     // edge strips first; only when unsure, scans that overlap almost fully
     for strip in [MAX_STRIP, BIG_STRIP] {
         let mut scored: Vec<(f64, u32)> =
-            (0..4).map(|t| (shift::best(&base, refs[t], n, &corr[t], strip).v, t as u32 * 90)).collect();
+            (0..4).map(|t| (shift::best(base, refs[t], n, &corr[t], strip).v, t as u32 * 90)).collect();
         scored.sort_by(|p, q| q.0.total_cmp(&p.0));
         (edge.score, edge.turn) = scored[0];
         edge.lead = scored[0].0 - scored[1].0;
@@ -128,7 +127,7 @@ fn pair(nodes: &[Node], maps: &mut Maps, a: usize, b: usize) -> Edge {
 /// `scale`: map pixels per image pixel, one for all pieces. `None` when cancelled.
 pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize, usize)) -> Option<Solution> {
     let count = nodes.len();
-    let mut maps = Maps { scale, made: (0..count).map(|_| Default::default()).collect() };
+    let maps = Maps { scale, made: (0..count).map(|_| Default::default()).collect() };
     let small = count <= 6;
     let (mut edges, mut weak): (Vec<Edge>, Vec<Edge>) = (Vec::new(), Vec::new());
     // second pass: corner neighbours, only for pieces still without a sure match
@@ -138,6 +137,7 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
             degree[e.a] += 1;
             degree[e.b] += 1;
         }
+        let mut wanted = Vec::new();
         for a in 0..count {
             for b in a + 1..count {
                 let (p, q) = (&nodes[a], &nodes[b]);
@@ -151,11 +151,17 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
                 if diagonal && !(!p.fixed && degree[a] == 0 || !q.fixed && degree[b] == 0) {
                     continue;
                 }
-                if cancel.load(Ordering::Relaxed) {
-                    return None;
-                }
-                say(a, b);
-                let edge = pair(nodes, &mut maps, a, b);
+                wanted.push((a, b));
+            }
+        }
+        // a batch of pairs at a time, one per core; results are taken in pair order
+        let cores = thread::available_parallelism().map_or(2, |n| n.get());
+        for batch in wanted.chunks(cores.max(1)) {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            say(batch[0].0, batch[0].1);
+            for edge in crate::par::map(batch.len(), |i| pair(nodes, &maps, batch[i].0, batch[i].1)) {
                 if !edge.weak {
                     edges.push(edge);
                 } else if edge.score >= MIN_V {
@@ -255,8 +261,8 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
             }
             let (Some(tp), Some(tk)) = (out.turns[p], out.turns[k]) else { continue };
             let (base, other) = (maps.get(nodes, p, tp), maps.get(nodes, k, tk));
-            let (n, corr) = shift::raw(&base, &[other.as_ref()]);
-            let found = shift::best(&base, &other, n, &corr[0], edge.strip);
+            let (n, corr) = shift::raw(base, &[other]);
+            let found = shift::best(base, other, n, &corr[0], edge.strip);
             if found.v > 0.0 {
                 out.places.push(Place { node: k, parent: p, x: found.x, y: found.y });
             }

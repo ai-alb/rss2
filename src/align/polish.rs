@@ -183,8 +183,9 @@ pub fn run(cache: &mut Cache, b: (&Piece, &Scan), pieces: &[(&Piece, &Scan)], an
     let mut pose = start;
     let (mut first, mut last) = (None, 0.0);
     for (r, iterations) in [(3, 6), (1, 8)] {
-        let own = cache.blurred(b.0, b.1, f, r);
-        let blurred = pieces.iter().map(|&(p, scan)| cache.blurred(p, scan, f, r)).collect();
+        let all: Vec<(&Piece, &Scan)> = std::iter::once(b).chain(pieces.iter().copied()).collect();
+        let mut blurred = cache.blurred_each(&all, f, r);
+        let own = blurred.remove(0);
         let mut points = Vec::new();
         for j in (2..gray.h.saturating_sub(2)).step_by(stride) {
             for i in (2..gray.w.saturating_sub(2)).step_by(stride) {

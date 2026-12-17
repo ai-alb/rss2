@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::bed::{page_box, Shot};
 use super::crop;
@@ -68,8 +69,7 @@ pub fn run(
     // fixed pieces first, as html: node -> piece
     let owner: Vec<usize> = fixed.iter().chain(&work).copied().collect();
     let mut scans = Vec::with_capacity(owner.len());
-    let mut inks = Vec::with_capacity(owner.len());
-    let mut pages = Vec::with_capacity(owner.len());
+    let began = Instant::now();
     for &i in &owner {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
@@ -77,11 +77,18 @@ pub fn run(
         let p = &pieces[i];
         say(format!("Analysing {}\u{2026}", label(p)));
         let scan = images.get(&p.id).map(Arc::clone).ok_or_else(|| Stop::Why(format!("{}: the scan is missing.", label(p))))?;
-        let height = ((INK_WIDTH as f64 * f64::from(p.h) / f64::from(p.w.max(1))).round() as usize).max(1);
-        inks.push(orient(&grey(&scan.preview, INK_WIDTH, height), INK_WIDTH, height));
-        pages.push(page_box(&Shot::new(&scan.preview, INK_WIDTH)));
         scans.push(scan);
     }
+    // ink direction and page box: each piece stands alone
+    let sizes: Vec<(u32, u32)> = owner.iter().map(|&i| (pieces[i].w, pieces[i].h)).collect();
+    let (inks, pages): (Vec<_>, Vec<_>) = crate::par::map(scans.len(), |k| {
+        let (scan, (w, h)) = (&scans[k], sizes[k]);
+        let height = ((INK_WIDTH as f64 * f64::from(h) / f64::from(w.max(1))).round() as usize).max(1);
+        (orient(&grey(&scan.preview, INK_WIDTH, height), INK_WIDTH, height), page_box(&Shot::new(&scan.preview, INK_WIDTH)))
+    })
+    .into_iter()
+    .unzip();
+    let analysed = began.elapsed();
     // one map scale for every piece, so shifts between maps are comparable
     let longest = pieces.iter().map(|p| p.w.max(p.h)).max().unwrap_or(1).max(1);
     let scale = MAP_SIDE / f64::from(longest);
@@ -97,6 +104,7 @@ pub fn run(
         .collect();
     let matching = |a: usize, b: usize| say(format!("Matching {} with {}\u{2026}", label(&pieces[owner[a]]), label(&pieces[owner[b]])));
     let solution = if nodes.len() > 1 { Some(solve(&nodes, scale, cancel, &matching).ok_or(Stop::Cancelled)?) } else { None };
+    let solved = began.elapsed();
 
     let untouched: Vec<bool> = pieces
         .iter()
@@ -108,13 +116,19 @@ pub fn run(
     let mut guess = solution.as_ref().is_some_and(|s| s.guess);
     let mut turns: Vec<u32> = nodes.iter().map(|n| n.turn).collect();
     let mut later = Vec::new();
-    for k in fixed.len()..nodes.len() {
+    // crop plans first, all at once: each reads only its own piece
+    let (inset, soft) = (params.inset, params.soft / 100.0);
+    let todo = &nodes[fixed.len()..];
+    let plans = crate::par::map(todo.len(), |k| {
+        let n = &todo[k];
+        crop::plan(n.pic, n.w, n.h, &n.page, inset, soft)
+    });
+    let planned_at = began.elapsed();
+    for (k, planned) in (fixed.len()..nodes.len()).zip(plans) {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
         say(format!("Fixing {}\u{2026}", label(&pieces[owner[k]])));
-        let n = &nodes[k];
-        let planned = crop::plan(n.pic, n.w, n.h, &n.page, params.inset, params.soft / 100.0);
         let theta = match solution.as_ref().and_then(|s| s.turns[k]) {
             Some(turn) => turn,
             None => {
@@ -199,6 +213,14 @@ pub fn run(
         flip::orient_group(&mut pieces, &list, images);
     }
 
+    let secs = |d: std::time::Duration| d.as_secs_f64();
+    crate::diag::note(format!(
+        "Auto-Fix detail: analyse {:.1} s, match {:.1} s, crops {:.1} s, place + group turn {:.1} s",
+        secs(analysed),
+        secs(solved - analysed),
+        secs(planned_at - solved),
+        secs(began.elapsed() - planned_at)
+    ));
     let visible: Vec<usize> = (0..pieces.len()).filter(|&i| pieces[i].visible).collect();
     if work.len() > 1 && work.len() == visible.len() && matched.len() == work.len() - 1 {
         if let Some((cells, r, c)) = regrid(&pieces, &visible) {

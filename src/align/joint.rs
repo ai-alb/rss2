@@ -12,6 +12,7 @@ use super::gray::Gray;
 use super::lin::solve_lin;
 use super::one::{Fail, Run};
 use super::{long_side, overlap, Pose};
+use crate::io::decode::Scan;
 use crate::model::piece::Piece;
 
 /// Blur radius and most steps of each level (html 3684, default `[[3,5],[1,7]]`).
@@ -344,17 +345,16 @@ pub fn solve(run: &mut Run, pieces: &[Piece], levels: &[(usize, usize)]) -> Resu
     let (mut first, mut last): (Option<f64>, Option<f64>) = (None, None);
     for &(radius, iterations) in levels {
         check(run)?;
-        let mut blur = Vec::with_capacity(count);
-        for (p, scan) in pieces.iter().zip(&scans) {
-            blur.push(run.cache.blurred(p, scan, f, radius));
-        }
+        let list: Vec<(&Piece, &Scan)> = pieces.iter().zip(&scans).map(|(p, scan)| (p, &**scan)).collect();
+        let blur = run.cache.blurred_each(&list, f, radius);
         // the samples are chosen once per level, at the poses it starts with
-        let mut active = Vec::new();
-        for &(a, b) in &index {
-            if let Some(pair) = samples(a, b, &geo, &poses, &blur[b], inset) {
-                active.push(pair);
-            }
-        }
+        let mut active: Vec<Pair> = crate::par::map(index.len(), |k| {
+            let (a, b) = index[k];
+            samples(a, b, &geo, &poses, &blur[b], inset)
+        })
+        .into_iter()
+        .flatten()
+        .collect();
         if active.is_empty() {
             return Ok(None);
         }

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 
-use super::block::cubic;
+use super::block::{cubic, Grey};
 use super::field::{Field, G};
 use super::gpu::Matcher;
 use super::warp_gpu;
@@ -52,26 +52,36 @@ pub fn warp(s: &Scan, f: &Field, card: Option<&Matcher>, cancel: &AtomicBool) ->
     Ok(out)
 }
 
-/// The same redraw for the pixels in `spans` only (one `x0..x1` per row), on the processor. All other
-/// pixels stay black: for trial rounds, which only read the blocks of the seam.
-pub fn warp_spans(s: &Scan, f: &Field, spans: &[(usize, usize)], cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
+/// The grey plane of the bent scan, for the pixels in `spans` only (one `x0..x1` per row), 0 elsewhere:
+/// for trial rounds, which only read the blocks of the seam. Made on the processor.
+pub fn grey_spans(s: &Scan, f: &Field, spans: &[(usize, usize)], cancel: &AtomicBool) -> Result<Grey, Stop> {
     let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
-    let mut out = vec![0u8; w * h * ch];
+    let mut out = vec![0.0f32; w * h];
     if w == 0 || h == 0 || ch == 0 || s.data.len() < w * h * ch {
-        return Ok(out);
+        return Ok(Grey::plane(w, h, out));
     }
     {
         // single rows from a shared queue: the spans are not equally wide
-        let rows = Mutex::new(out.chunks_exact_mut(w * ch).zip(spans).enumerate());
+        let rows = Mutex::new(out.chunks_exact_mut(w).zip(spans).enumerate());
         thread::scope(|sc| {
             for _ in 0..threads() {
-                sc.spawn(|| loop {
-                    let job = rows.lock().ok().and_then(|mut r| r.next());
-                    let Some((y, (row, &(x0, x1)))) = job else { break };
-                    if cancel.load(Ordering::Relaxed) {
-                        break;
+                sc.spawn(|| {
+                    let mut scratch = vec![0u8; w * ch];
+                    loop {
+                        let job = rows.lock().ok().and_then(|mut r| r.next());
+                        let Some((y, (row, &(x0, x1)))) = job else { break };
+                        if cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let x1 = x1.min(w);
+                        if x0 >= x1 {
+                            continue;
+                        }
+                        line(s, f, y, x0, x1, &mut scratch);
+                        for (o, p) in row[x0..x1].iter_mut().zip(scratch[x0 * ch..x1 * ch].chunks_exact(ch)) {
+                            *o = Grey::of(p);
+                        }
                     }
-                    line(s, f, y, x0, x1.min(w), row);
                 });
             }
         });
@@ -79,7 +89,7 @@ pub fn warp_spans(s: &Scan, f: &Field, spans: &[(usize, usize)], cancel: &Atomic
     if cancel.load(Ordering::Relaxed) {
         return Err(Stop);
     }
-    Ok(out)
+    Ok(Grey::plane(w, h, out))
 }
 
 /// Threads the reshape runs on: all cores but one, at most 12.
@@ -97,10 +107,19 @@ pub(super) fn band(s: &Scan, f: &Field, y0: usize, out: &mut [u8]) {
 
 /// Pixels `x0..x1` of row `y`. `row` is the whole row.
 fn line(s: &Scan, f: &Field, y: usize, x0: usize, x1: usize, row: &mut [u8]) {
+    // the channel count as a constant lets the compiler unroll the inner loops
+    if s.channels == 1 {
+        pixels::<1>(s, f, y, x0, x1, row);
+    } else {
+        pixels::<3>(s, f, y, x0, x1, row);
+    }
+}
+
+fn pixels<const CH: usize>(s: &Scan, f: &Field, y: usize, x0: usize, x1: usize, row: &mut [u8]) {
     if x0 >= x1 {
         return;
     }
-    let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
+    let (w, h, ch) = (s.w as usize, s.h as usize, CH);
     let g = G as f64;
     let (gj, ty) = (y / G, y as f64 / g - (y / G) as f64);
     let (start, end) = (gj * f.nx, f.fx.len().min(gj * f.nx + 2 * f.nx));

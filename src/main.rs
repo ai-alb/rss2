@@ -8,6 +8,7 @@ mod export;
 mod io;
 mod load;
 mod model;
+mod par;
 mod seams;
 mod ui;
 mod view;

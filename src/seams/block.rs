@@ -105,22 +105,18 @@ impl Grey {
         Grey { w, h, d }
     }
 
-    /// As `raw` for the pixels in `spans` only (one `x0..x1` per row), 0 elsewhere.
-    pub fn spans(w: u32, h: u32, channels: u8, data: &[u8], spans: &[(usize, usize)]) -> Grey {
-        let (w, h) = (w as usize, h as usize);
-        let ch = if channels == 1 { 1 } else { 3 };
-        let mut d = vec![0.0f32; (data.len() / ch).min(w * h)];
-        for ((y, row), &(x0, x1)) in d.chunks_exact_mut(w.max(1)).enumerate().zip(spans) {
-            let x1 = x1.min(w);
-            if x0 >= x1 {
-                continue;
-            }
-            let src = &data[(y * w + x0) * ch..(y * w + x1) * ch];
-            for (o, p) in row[x0..x1].iter_mut().zip(src.chunks_exact(ch)) {
-                *o = if ch == 1 { f32::from(p[0]) } else { f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114 };
-            }
-        }
+    /// A plane made elsewhere: `w` x `h` values, row by row.
+    pub fn plane(w: usize, h: usize, d: Vec<f32>) -> Grey {
         Grey { w, h, d }
+    }
+
+    /// Grey of one pixel of 1 or 3 bytes, as `raw` makes it.
+    pub fn of(p: &[u8]) -> f32 {
+        if p.len() == 1 {
+            f32::from(p[0])
+        } else {
+            f32::from(p[0]) * 0.299 + f32::from(p[1]) * 0.587 + f32::from(p[2]) * 0.114
+        }
     }
 
     /// The 4 x 4 taps from (x, y) weighted by `wx` and `wy`. Inside the plane the rows are read directly;
@@ -275,6 +271,29 @@ fn every_second(d: &[f64], side: usize, x: usize, y: usize) -> Vec<f64> {
     (y..side).step_by(2).flat_map(|j| d[j * side + x..(j + 1) * side].iter().step_by(2).copied()).collect()
 }
 
+/// Lanes of one `f32` running sum in the quick pass: one vector register.
+const WIDE: usize = 8;
+
+/// Sum of block times image in `f32`, for `N` image starting places at once (the block is loaded once
+/// for all of them). `half` (a multiple of `WIDE`) is the row length, `across` the image's row step.
+fn dots<const N: usize>(block: &[f32], half: usize, across: usize, images: [&[f32]; N]) -> [f32; N] {
+    let mut acc = [[0.0f32; WIDE]; N];
+    for (j, row) in block.chunks_exact(half).enumerate() {
+        let at = j * across;
+        let rows: [&[f32]; N] = std::array::from_fn(|n| &images[n][at..at + half]);
+        for (c, t) in row.chunks_exact(WIDE).enumerate() {
+            let Ok(t) = <&[f32; WIDE]>::try_from(t) else { continue };
+            for (lane, image) in acc.iter_mut().zip(&rows) {
+                let Ok(v) = <&[f32; WIDE]>::try_from(&image[c * WIDE..(c + 1) * WIDE]) else { continue };
+                for i in 0..WIDE {
+                    lane[i] += t[i] * v[i];
+                }
+            }
+        }
+    }
+    acc.map(|lane| lane.iter().sum())
+}
+
 pub struct Match {
     pub dx: f64,
     pub dy: f64,
@@ -329,13 +348,57 @@ pub fn match_block(t: &[f64], img: &[f64], tt: usize, r: usize) -> Option<Match>
         let [sa, sb, saa, sbb, sab] = sums.map(|lanes| lanes.iter().sum::<f64>());
         corr((tt * tt) as f64, sa, sb, saa, sbb, sab)
     };
-    let (mut bx, mut by, mut best) = (0usize, 0usize, -2.0f64);
-    for oy in 0..w {
-        for ox in 0..w {
-            let v = quick(ox, oy);
-            if v > best {
-                (best, bx, by) = (v, ox, oy);
+    // The quick pass only has to say WHICH offset `quick` scores highest. All offsets are first scored in
+    // f32 (twice as many numbers per instruction), each with a bound on how far off that can be; only the
+    // ones that could still be the highest are then scored by `quick` itself. Same winner, ties included.
+    // Block minus its mean and image minus 128 keep the numbers, and so the rounding errors, small.
+    let mean = ta / n2;
+    let centred: Vec<f32> = small.iter().map(|&v| (v - mean) as f32).collect();
+    let spread: f64 = small.iter().map(|&v| (v - mean) * (v - mean)).sum();
+    let low: [Vec<f32>; 4] = std::array::from_fn(|i| planes[i].iter().map(|&v| (v - 128.0) as f32).collect());
+    // relative error of the f32 sum: at most (additions on one path + conversions) x 2^-24, here doubled
+    let slack = (small.len() / WIDE + 3 * WIDE) as f64 * f64::from(f32::EPSILON);
+    let va = taa - ta * ta / n2;
+    // (score, bound on its error) from the f32 sum at one offset; the flat test is the one of `corr`
+    let estimate = |ox: usize, oy: usize, sum: f32| -> (f64, f64) {
+        let (sb, sbb) = (boxsum(&i1[..], ox, oy), boxsum(&i2[..], ox, oy));
+        let vb = sbb - sb * sb / n2;
+        if va < 1.0 || vb < n2 * 25.0 {
+            return (-1.0, 0.0);
+        }
+        let den = (va * vb).sqrt();
+        let squares = (sbb - 256.0 * sb + 16384.0 * n2).max(0.0);
+        (f64::from(sum) / den, slack * (spread * squares).sqrt() / den + 1e-9)
+    };
+    let mut rough = vec![(-1.0f64, 0.0f64); w * w];
+    for (oy, line) in rough.chunks_exact_mut(w).enumerate() {
+        let (row, odd_row) = (oy / 2 * across, (oy & 1) * 2);
+        let mut ox = 0;
+        // four neighbouring offsets at a time; `ox` stays even here
+        while ox + 4 <= w {
+            let at = row + ox / 2;
+            let (even, odd) = (&low[odd_row], &low[odd_row + 1]);
+            let sums = dots(&centred, half, across, [&even[at..], &odd[at..], &even[at + 1..], &odd[at + 1..]]);
+            for (n, &sum) in sums.iter().enumerate() {
+                line[ox + n] = estimate(ox + n, oy, sum);
             }
+            ox += 4;
+        }
+        for ox in ox..w {
+            let [sum] = dots(&centred, half, across, [&low[odd_row + (ox & 1)][row + ox / 2..]]);
+            line[ox] = estimate(ox, oy, sum);
+        }
+    }
+    let floor = rough.iter().fold(-2.0f64, |m, &(v, e)| m.max(v - e));
+    let (mut bx, mut by, mut best) = (0usize, 0usize, -2.0f64);
+    for (k, &(v, e)) in rough.iter().enumerate() {
+        if v + e < floor {
+            continue;
+        }
+        let (ox, oy) = (k % w, k / w);
+        let v = quick(ox, oy);
+        if v > best {
+            (best, bx, by) = (v, ox, oy);
         }
     }
     let (cx, cy) = (bx, by);

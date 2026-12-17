@@ -368,7 +368,10 @@ fn joint(run: &mut Run, done: &mut [Piece], send: &dyn Fn(Event), global: bool) 
     }
     let (text, levels) = if global { ("Global sub-pixel solve", &GLOBAL[..]) } else { ("Joint sub-pixel polish", &LEVELS[..]) };
     (run.say)(text.to_string());
-    match solve(run, done, levels) {
+    let began = Instant::now();
+    let solved = solve(run, done, levels);
+    crate::diag::note(format!("{text}: {:.1} s", began.elapsed().as_secs_f64()));
+    match solved {
         Ok(Some(poses)) => {
             for (p, pose) in done.iter_mut().zip(poses).skip(1) {
                 (p.x, p.y, p.rot) = (pose.x, pose.y, pose.th.to_degrees());

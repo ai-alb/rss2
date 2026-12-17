@@ -90,8 +90,8 @@ fn trials(
             let step = if gam == 1.0 { f0.clone() } else { f0.scaled(gam) };
             let trial = field::compose((*total).as_ref(), step);
             let began = std::time::Instant::now();
-            let data = warp::warp_spans(job.base, &trial, &spans, job.cancel)?;
-            greys.insert(job.b.id, Arc::new(Grey::spans(job.base.w, job.base.h, job.base.channels, &data, &spans)));
+            let grey = warp::grey_spans(job.base, &trial, &spans, job.cancel)?;
+            greys.insert(job.b.id, Arc::new(grey));
             crate::diag::add(crate::diag::Slot::Redraw, began.elapsed());
             let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.card, Some(&windows), job.cancel) {
                 Ok(next) => next,
