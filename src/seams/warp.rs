@@ -9,6 +9,7 @@ use std::thread;
 use super::block::{cubic, Grey};
 use super::field::{Field, G};
 use super::gpu::Matcher;
+use super::simd::{self, Taps};
 use super::warp_gpu;
 use super::Stop;
 use crate::io::decode::Scan;
@@ -127,7 +128,8 @@ fn pixels<const CH: usize>(s: &Scan, f: &Field, y: usize, x0: usize, x1: usize, 
         row[x0 * ch..x1 * ch].copy_from_slice(&s.data[(y * w + x0) * ch..(y * w + x1) * ch]);
         return;
     }
-    for x in x0..x1 {
+    // where the pixel at `x` comes from: None = the scan's own pixel, copied
+    let plan = |x: usize| -> Option<Taps> {
         let (gi, tx) = (x / G, x as f64 / g - (x / G) as f64);
         let k = gj * f.nx + gi;
         let at = |p: &[f32]| {
@@ -135,21 +137,61 @@ fn pixels<const CH: usize>(s: &Scan, f: &Field, y: usize, x0: usize, x1: usize, 
                 + (f64::from(p[k + f.nx]) * (1.0 - tx) + f64::from(p[k + f.nx + 1]) * tx) * ty
         };
         let (dx, dy) = (at(&f.fx), at(&f.fy));
-        let out_px = &mut row[x * ch..(x + 1) * ch];
         if dx.abs() < 0.02 && dy.abs() < 0.02 {
-            out_px.copy_from_slice(&s.data[(y * w + x) * ch..(y * w + x + 1) * ch]);
-            continue;
+            return None;
         }
         let (px, py) = (x as f64 - dx, y as f64 - dy);
         let (fx0, fy0) = (px.floor(), py.floor());
-        let (wx, wy) = (cubic(px - fx0), cubic(py - fy0));
         let (ix, iy) = (fx0 as i64, fy0 as i64);
         // the four source columns and rows, edge clamped once (not once per tap)
-        let cols: [usize; 4] = std::array::from_fn(|m| (ix + m as i64 - 1).clamp(0, w as i64 - 1) as usize);
-        let rows: [usize; 4] = std::array::from_fn(|n| (iy + n as i64 - 1).clamp(0, h as i64 - 1) as usize);
+        Some(Taps {
+            cols: std::array::from_fn(|m| (ix + m as i64 - 1).clamp(0, w as i64 - 1) as usize),
+            rows: std::array::from_fn(|n| (iy + n as i64 - 1).clamp(0, h as i64 - 1) as usize),
+            wx: cubic(px - fx0),
+            wy: cubic(py - fy0),
+        })
+    };
+    let copy = |x: usize, row: &mut [u8]| row[x * ch..(x + 1) * ch].copy_from_slice(&s.data[(y * w + x) * ch..(y * w + x + 1) * ch]);
+    if CH == 3 {
+        // four pixels at a time: their sums are independent, so the processor runs them side by side
+        let mut taps = [Taps::default(); 4];
+        let mut x = x0;
+        while x < x1 {
+            let n = (x1 - x).min(4);
+            let one_cell = n == 4 && x / G == (x + 3) / G;
+            let fast = if one_cell { simd::plan4(&f.fx, &f.fy, f.nx, gj * f.nx + x / G, x / G, g, ty, x, y, (w, h), &mut taps) } else { None };
+            // bit i set: pixel i is copied (the scan's own, or past the end of the row)
+            let own = fast.unwrap_or_else(|| {
+                let mut own = 0u8;
+                for i in 0..4 {
+                    match if i < n { plan(x + i) } else { None } {
+                        Some(t) => taps[i] = t,
+                        None => own |= 1 << i,
+                    }
+                }
+                own
+            });
+            if own & 15 != 15 {
+                let px = simd::sample3(&s.data, w, &taps);
+                for i in (0..n).filter(|i| own >> i & 1 == 0) {
+                    row[(x + i) * 3..(x + i + 1) * 3].copy_from_slice(&px[i]);
+                }
+            }
+            for i in (0..n).filter(|i| own >> i & 1 == 1) {
+                copy(x + i, row);
+            }
+            x += n;
+        }
+        return;
+    }
+    for x in x0..x1 {
+        let Some(t) = plan(x) else {
+            copy(x, row);
+            continue;
+        };
         let mut acc = [0.0f64; 3];
-        for (wyn, sy) in wy.iter().zip(rows) {
-            for (wxm, sx) in wx.iter().zip(cols) {
+        for (wyn, sy) in t.wy.iter().zip(t.rows) {
+            for (wxm, sx) in t.wx.iter().zip(t.cols) {
                 let v = wxm * wyn;
                 let q = (sy * w + sx) * ch;
                 for c in 0..ch {
@@ -158,7 +200,7 @@ fn pixels<const CH: usize>(s: &Scan, f: &Field, y: usize, x0: usize, x1: usize, 
             }
         }
         for c in 0..ch {
-            out_px[c] = (acc[c] + 0.5).floor().clamp(0.0, 255.0) as u8;
+            row[x * ch + c] = (acc[c] + 0.5).floor().clamp(0.0, 255.0) as u8;
         }
     }
 }
