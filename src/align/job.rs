@@ -93,6 +93,7 @@ impl Aligner {
                 ctx.request_repaint();
             };
             let say = |text: String| send(Event::Working(text));
+            crate::diag::reset();
             let mut searched = Searched::default();
             let seam_card = card.clone();
             let gpu = card.and_then(|(device, queue)| Gpu::new(device, queue).map_err(|why| searched.gpu_error = Some(why)).ok());
@@ -142,6 +143,7 @@ impl Aligner {
                 parts.push(format!("Seams: {:.1} s, {who}", run.seam_time.as_secs_f64()));
                 gpu_error = gpu_error.or(failed);
             }
+            parts.extend(crate::diag::take());
             if !parts.is_empty() || gpu_error.is_some() {
                 send(Event::Searched { line: parts.join("\n"), gpu_error });
             }
@@ -243,6 +245,7 @@ fn fit_seams(run: &mut Run, list: &mut [Piece], only: Option<usize>, send: &dyn 
 
 /// Html `runAutoAll` (4554) and "Auto-Fix selected" (4549): arrange first, then align from there.
 fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize, f64), align: bool, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+    let began = Instant::now();
     let done = match arrange::run(pieces, run.images, targets, align, grid, &run.params, run.cancel, run.say) {
         Ok(done) => done,
         Err(Stop::Cancelled) => return Err(Cancelled),
@@ -251,15 +254,18 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
             return Ok(());
         }
     };
+    let arranged = began.elapsed();
     send(Event::Arranged { pieces: done.pieces.clone(), rows: done.rows, cols: done.cols, guess: done.guess });
     let mut visible: Vec<Piece> = done.pieces.into_iter().filter(|p| p.visible).collect();
     if !align {
         return Ok(());
     }
     visible.sort_by_key(|p| (p.row, p.col));
+    let aligning = Instant::now();
     if visible.len() > 1 {
         visible = all(run, visible, &done.matched, true, send)?;
     }
+    crate::diag::note(format!("Time: Auto-Fix {:.1} s, align + seams {:.1} s", arranged.as_secs_f64(), aligning.elapsed().as_secs_f64()));
     // html 4566-4567: the crops that waited, then the upside-down check of the finished sheet
     for (id, cut) in done.later {
         if let Some(p) = visible.iter_mut().find(|p| p.id == id) {

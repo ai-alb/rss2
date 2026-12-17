@@ -238,6 +238,8 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
                 })
                 .collect();
             scored.sort_by(|p, q| q.0.total_cmp(&p.0));
+            let votes: Vec<String> = scored.iter().map(|(s, r)| format!("{r}:{s:.2}")).collect();
+            crate::diag::note(format!("Up vote of {} pieces (turn:score): {}", list.len(), votes.join(" ")));
             up = scored[0].1;
             out.guess |= scored[0].0 - scored[1].0 < 0.3;
             out.groups.push(list.clone());

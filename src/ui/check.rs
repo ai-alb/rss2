@@ -56,23 +56,23 @@ pub fn checkbox(ui: &mut Ui, on: &mut bool, text: &str) -> Response {
 
 /// Horizontal slider over `min..=max` in whole `step`s, as the html range input: grey rail, blue
 /// fill up to a blue round thumb. No number beside it.
-pub fn slider(ui: &mut Ui, value: &mut f32, min: f32, max: f32, step: f32) -> Response {
+pub fn slider(ui: &mut Ui, value: &mut f64, min: f64, max: f64, step: f64) -> Response {
     let enabled = ui.is_enabled();
     let (rect, mut response) = ui.allocate_exact_size(vec2(ui.available_width().max(40.0), THUMB * 2.0), Sense::click_and_drag());
     let span = (rect.width() - THUMB * 2.0).max(1.0);
     if enabled && (response.dragged() || response.clicked()) {
         if let Some(p) = response.interact_pointer_pos() {
             let t = ((p.x - rect.left() - THUMB) / span).clamp(0.0, 1.0);
-            let v = (min + t * (max - min)).clamp(min, max);
+            let v = (min + f64::from(t) * (max - min)).clamp(min, max);
             let v = if step > 0.0 { ((v - min) / step).round() * step + min } else { v };
-            if (v - *value).abs() > f32::EPSILON {
+            if (v - *value).abs() > f64::EPSILON {
                 *value = v;
                 response.mark_changed();
             }
         }
     }
     if ui.is_rect_visible(rect) {
-        let t = if max > min { ((*value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
+        let t = if max > min { ((*value - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 };
         let x = rect.left() + THUMB + span * t;
         let rail = Rect::from_center_size(rect.center(), vec2(rect.width(), RAIL));
         let round = CornerRadius::same(2);

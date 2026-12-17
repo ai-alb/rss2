@@ -100,7 +100,7 @@ fn assemble(pieces: &[Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) 
 
 /// Height of the type at the top against the type at the bottom: over 1 means bigger type on top.
 /// `None` when either band has fewer than three usable ink blobs (html `afHeightOf`).
-fn type_ratio(a: &Sheetlet) -> Option<f64> {
+fn type_ratio(a: &Sheetlet) -> (Option<f64>, String) {
     let (w, h) = (a.w, a.h);
     let n = w * h;
     let mut hist = [0usize; 256];
@@ -163,12 +163,14 @@ fn type_ratio(a: &Sheetlet) -> Option<f64> {
             bottom.push(down - up + 1);
         }
     }
+    let blobs = format!("{}/{} blobs", top.len(), bottom.len());
     if top.len() < 3 || bottom.len() < 3 {
-        return None;
+        return (None, format!("too few type blobs ({blobs})"));
     }
     top.sort_unstable();
     bottom.sort_unstable();
-    Some(top[top.len() / 2] as f64 / bottom[bottom.len() / 2] as f64)
+    let (t, b) = (top[top.len() / 2], bottom[bottom.len() / 2]);
+    (Some(t as f64 / b as f64), format!("type top {t} px vs bottom {b} px ({blobs})"))
 }
 
 /// Turns the listed pieces 90 degrees clockwise about the centre of their box.
@@ -189,17 +191,20 @@ fn quarter_turn(pieces: &mut [Piece], list: &[usize]) {
 /// upright (html `afOrientGroup`).
 pub fn orient_group(pieces: &mut [Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) {
     let mut scores = [0.0f64; 4];
+    let mut cues = Vec::new();
     for score in &mut scores {
         *score = match assemble(pieces, list, images) {
             None => -1.0,
             Some(a) => {
                 let o = orient(&a.luma, a.w, a.h);
                 let level = if !o.ambiguous && !o.vertical { 0.25 } else { 0.0 };
-                let heading = match type_ratio(&a) {
+                let (cue, text) = type_ratio(&a);
+                let heading = match cue {
                     Some(r) if r >= 1.2 => 0.35,
                     Some(r) if r < 0.83 => -0.35,
                     _ => 0.0,
                 };
+                cues.push(format!("{text}, eV {:.2} eH {:.2}", o.ev, o.eh));
                 o.ev + 0.5 * o.eh + level + heading
             }
         };
@@ -214,6 +219,8 @@ pub fn orient_group(pieces: &mut [Piece], list: &[usize], images: &HashMap<u32, 
     for _ in 0..best {
         quarter_turn(pieces, list);
     }
+    let shown: Vec<String> = scores.iter().map(|s| format!("{s:.2}")).collect();
+    crate::diag::note(format!("Group turn: picked {best} of scores {} ({})", shown.join(" "), cues.join("; ")));
     // the four scoring turns came full circle
     for &i in list {
         pieces[i].rot -= 360.0;
@@ -241,12 +248,16 @@ pub fn upside_down(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> bool {
     let Some(a) = assemble(pieces, &list, images) else {
         return false;
     };
-    match type_ratio(&a) {
+    let (cue, text) = type_ratio(&a);
+    let turn = match cue {
         Some(r) if r < 0.83 => true,
         Some(r) if r >= 1.2 => false,
         _ => {
             let o = orient(&a.luma, a.w, a.h);
             !o.ambiguous && !o.vertical && o.ev < -0.04
         }
-    }
+    };
+    let ratio = cue.map_or_else(|| "none".to_string(), |r| format!("{r:.2}"));
+    crate::diag::note(format!("Flip check: {text}, ratio {ratio}, turned {turn}"));
+    turn
 }

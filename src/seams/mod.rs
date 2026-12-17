@@ -130,7 +130,9 @@ pub fn stage(
             if let Some(base) = images.get(&b.id) {
                 let job = reshape::Job { b: &*b, head: &*head, base: &**base, size: size(fine), card, cancel };
                 let mut best = None;
+                let started = std::time::Instant::now();
                 stopped = reshape::rounds(&job, &mut greys, &mut now, &mut reach, say, &name, &mut best);
+                crate::diag::add(crate::diag::Slot::Reshape, started.elapsed());
                 if let Some(data) = best {
                     emit(b.id, Arc::new(reshape::settle(base, data)));
                 }

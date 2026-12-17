@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Instant;
 
 use super::block::{self, Block, Grey, Match};
 use super::gpu::{Matcher, BATCH};
@@ -41,6 +42,21 @@ pub fn median(a: &[f64]) -> f64 {
 /// Measures `b` against `anchors`. `t` = block size, `reach` = search radius (0 = the full `PX.r`; else
 /// at least 6): which blocks are used is decided with the full radius.
 pub fn measure(
+    b: &Piece,
+    anchors: &[Piece],
+    scans: &HashMap<u32, Arc<Grey>>,
+    t: i64,
+    reach: i64,
+    card: Option<&Matcher>,
+    cancel: &AtomicBool,
+) -> Result<Seam, Stop> {
+    let start = Instant::now();
+    let seam = measure_inner(b, anchors, scans, t, reach, card, cancel);
+    crate::diag::add(crate::diag::Slot::Measure, start.elapsed());
+    seam
+}
+
+fn measure_inner(
     b: &Piece,
     anchors: &[Piece],
     scans: &HashMap<u32, Arc<Grey>>,
@@ -120,8 +136,12 @@ fn on_card(
 ) -> Result<Vec<Option<Match>>, Failure> {
     let mut found = Vec::with_capacity(count);
     for first in (0..count).step_by(BATCH) {
+        let made = Instant::now();
         let pairs = on_threads(BATCH.min(count - first), cancel, |i| pair(first + i)).map_err(|_| Failure::Cancelled)?;
+        crate::diag::add(crate::diag::Slot::Windows, made.elapsed());
+        let ran = Instant::now();
         let out = card.run(&pairs, t, r).map_err(Failure::Card)?;
+        crate::diag::add(crate::diag::Slot::Card, ran.elapsed());
         if !card.trusted.get() {
             let mut compared = false;
             for ((tpl, win), got) in pairs.iter().zip(&out).take(6) {

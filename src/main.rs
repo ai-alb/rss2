@@ -3,6 +3,7 @@
 mod align;
 mod app;
 mod autofix;
+mod diag;
 mod export;
 mod io;
 mod load;
