@@ -45,6 +45,10 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     ui.add(egui::Checkbox::new(&mut params.rotate, "Also correct rotation")).on_hover_text(tip);
     let tip = "After aligning, bend a scan very slightly where moving and turning cannot make the seam match (stretched or uneven paper). Undo restores the original.";
     ui.add(egui::Checkbox::new(&mut params.reshape, "Pixel-exact seams (reshape if needed)")).on_hover_text(tip);
+    let tip = "Auto-Fix & Align only: start each piece's search from the position the matching step already found instead of searching the whole range first. If the result is not clearly confirmed (low score, or near the edge of the narrow window) that piece is searched the full way, so the result should be the same, just quicker. Untick to compare.";
+    ui.add(egui::Checkbox::new(&mut params.fast_start, "Fast start from the matching step")).on_hover_text(tip);
+    let tip = "Auto-Fix & Align only, 3 or more pieces: skip the per-piece sub-pixel polish and the refine round; one joint sub-pixel solve over all pieces and all overlaps does that work instead. If the joint solve does not clearly improve the fit, the per-piece polish and refine run as before. Untick to compare.";
+    ui.add(egui::Checkbox::new(&mut params.global, "Global sub-pixel solve (all pieces at once)")).on_hover_text(tip);
     status(ui, sheet);
 
     egui::CollapsingHeader::new("Advanced").id_salt("align advanced").default_open(false).show(ui, |ui| {

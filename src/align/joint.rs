@@ -15,7 +15,9 @@ use super::{long_side, overlap, Pose};
 use crate::model::piece::Piece;
 
 /// Blur radius and most steps of each level (html 3684, default `[[3,5],[1,7]]`).
-const LEVELS: [(usize, usize); 2] = [(3, 5), (1, 7)];
+pub const LEVELS: [(usize, usize); 2] = [(3, 5), (1, 7)];
+/// The same for the global solve of Auto-Fix & Align (html 4536, `iters: [[3,7],[1,9]]`).
+pub const GLOBAL: [(usize, usize); 2] = [(3, 7), (1, 9)];
 /// Robust weight scale in grey levels (html `SIG`).
 const SIG: f64 = 12.0;
 /// A pair with fewer samples at the start of a level is left out (html 3702).
@@ -303,7 +305,7 @@ fn pass(pairs: &mut [Pair], ctx: &Ctx, update: bool, need_cost: bool) -> Option<
 
 /// New poses (the first piece is the same) for `pieces`, or `None` when there is no clear gain.
 /// Only for 3 to 12 pieces (html 3668).
-pub fn solve(run: &mut Run, pieces: &[Piece]) -> Result<Option<Vec<Pose>>, Fail> {
+pub fn solve(run: &mut Run, pieces: &[Piece], levels: &[(usize, usize)]) -> Result<Option<Vec<Pose>>, Fail> {
     let count = pieces.len();
     if !(3..=12).contains(&count) {
         return Ok(None);
@@ -340,7 +342,7 @@ pub fn solve(run: &mut Run, pieces: &[Piece]) -> Result<Option<Vec<Pose>>, Fail>
     let start: Vec<Pose> = pieces.iter().map(|p| Pose { x: p.x, y: p.y, th: p.rot.to_radians() }).collect();
     let mut poses = start.clone();
     let (mut first, mut last): (Option<f64>, Option<f64>) = (None, None);
-    for &(radius, iterations) in &LEVELS {
+    for &(radius, iterations) in levels {
         check(run)?;
         let mut blur = Vec::with_capacity(count);
         for (p, scan) in pieces.iter().zip(&scans) {

@@ -20,6 +20,8 @@ pub struct Run<'a> {
     pub cancel: &'a AtomicBool,
     pub say: &'a dyn Fn(String),
     pub cache: Cache,
+    /// Leave out the sub-pixel polish of each piece: one joint solve of all pieces does it (html `noPolish`).
+    pub no_polish: bool,
 }
 
 /// Where the piece belongs.
@@ -207,23 +209,25 @@ impl Run<'_> {
             }
         }
 
-        // the search resolves whole grid steps only: polish the winner
-        (self.say)(format!("{label} \u{b7} sub-pixel polish"));
-        let coarse = (3200.0 / longest).min(1.0);
-        let finest = list[list.len() - 1].f;
-        let f = if finest >= coarse && finest <= (3600.0 / longest).min(1.0) + 1e-9 { finest } else { coarse };
-        let own = self.scan(b)?;
-        let mut scans = Vec::with_capacity(anchors.len());
-        for p in anchors {
-            scans.push(self.scan(p)?);
-        }
-        let pairs: Vec<(&Piece, &Scan)> = anchors.iter().zip(&scans).map(|(p, s)| (p, s.as_ref())).collect();
-        let views = self.anchors(anchors, f)?;
         let mut best = found[0];
-        if let Some(pose) = polish::run(&mut self.cache, (b, own.as_ref()), &pairs, &views, best.pose, f) {
-            best.pose = pose;
+        if !self.no_polish {
+            // the search resolves whole grid steps only: polish the winner
+            (self.say)(format!("{label} \u{b7} sub-pixel polish"));
+            let coarse = (3200.0 / longest).min(1.0);
+            let finest = list[list.len() - 1].f;
+            let f = if finest >= coarse && finest <= (3600.0 / longest).min(1.0) + 1e-9 { finest } else { coarse };
+            let own = self.scan(b)?;
+            let mut scans = Vec::with_capacity(anchors.len());
+            for p in anchors {
+                scans.push(self.scan(p)?);
+            }
+            let pairs: Vec<(&Piece, &Scan)> = anchors.iter().zip(&scans).map(|(p, s)| (p, s.as_ref())).collect();
+            let views = self.anchors(anchors, f)?;
+            if let Some(pose) = polish::run(&mut self.cache, (b, own.as_ref()), &pairs, &views, best.pose, f) {
+                best.pose = pose;
+            }
+            self.check()?;
         }
-        self.check()?;
 
         let apart = 2.0 / list[0].f;
         let other = found.iter().skip(1).find(|c| (c.pose.x - best.pose.x).hypot(c.pose.y - best.pose.y) >= apart);

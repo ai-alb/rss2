@@ -28,11 +28,15 @@ pub struct Params {
     pub soft: f64,
     /// "Pixel-exact seams (reshape if needed)": bend a scan where moving it cannot fix the seam.
     pub reshape: bool,
+    /// Auto-Fix & Align: start each piece from the place the matching step found.
+    pub fast_start: bool,
+    /// Auto-Fix & Align, 3 or more pieces: one joint solve instead of the per-piece polish and refine.
+    pub global: bool,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, inset: 1.0, soft: 3.0, reshape: true }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, inset: 1.0, soft: 3.0, reshape: true, fast_start: true, global: true }
     }
 }
 

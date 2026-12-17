@@ -10,7 +10,7 @@ use std::thread;
 use eframe::egui;
 
 use super::gray::Cache;
-use super::joint::solve;
+use super::joint::{solve, GLOBAL, LEVELS};
 use super::one::{Fail, Found, Run};
 use super::{near_anchors, overlap, Params};
 use crate::autofix::arrange::{self, Stop};
@@ -81,11 +81,11 @@ impl Aligner {
                 ctx.request_repaint();
             };
             let say = |text: String| send(Event::Working(text));
-            let mut run = Run { images: &images, params, cancel: &cancel, say: &say, cache: Cache::default() };
+            let mut run = Run { images: &images, params, cancel: &cancel, say: &say, cache: Cache::default(), no_polish: false };
             let fit = matches!(task, Task::All(_) | Task::Auto { align: true, .. });
             let result = match task {
                 Task::One(piece, others) => one(&mut run, *piece, &others, &send),
-                Task::All(pieces) => all(&mut run, pieces, &[], &send).map(|_| ()),
+                Task::All(pieces) => all(&mut run, pieces, &[], false, &send).map(|_| ()),
                 Task::Auto { pieces, targets, grid, align } => auto(&mut run, pieces, &targets, grid, align, &send),
             };
             let cancelled = result.is_err();
@@ -186,7 +186,7 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     }
     visible.sort_by_key(|p| (p.row, p.col));
     if visible.len() > 1 {
-        visible = all(run, visible, &done.matched, send)?;
+        visible = all(run, visible, &done.matched, true, send)?;
     }
     // html 4566-4567: the crops that waited, then the upside-down check of the finished sheet
     for (id, cut) in done.later {
@@ -199,12 +199,15 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     Ok(())
 }
 
-/// `matched`: pieces that may start from the place they have now. Returns all the pieces as they
-/// lie at the end.
-fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Event)) -> Result<Vec<Piece>, Cancelled> {
+/// `matched`: pieces that may start from the place they have now. `auto`: part of Auto-Fix & Align,
+/// where the fast start and the global solve (html `opt.fast`, `opt.global`) may apply. Returns all
+/// the pieces as they lie at the end.
+fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], auto: bool, send: &dyn Fn(Event)) -> Result<Vec<Piece>, Cancelled> {
     if pieces.is_empty() {
         return Ok(pieces);
     }
+    // 3 or more pieces: the per-piece polish is left to one joint solve (html `glob`)
+    let glob = auto && run.params.global && pieces.len() >= 3;
     for p in &mut pieces {
         p.score = None;
         p.warn = false;
@@ -212,6 +215,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Eve
     }
     let mut done = vec![pieces.remove(0)];
     let mut unplaced = Vec::new();
+    run.no_polish = glob;
     // always the piece that overlaps the placed ones most
     while !pieces.is_empty() {
         let (mut at, mut most) = (0, -1.0);
@@ -224,32 +228,26 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Eve
         let mut piece = pieces.remove(at);
         let anchors = near_anchors(&piece, &done, run.params.range);
         let name = label(&piece);
-        let result = if matched.contains(&piece.id) { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
+        let fast = auto && run.params.fast_start && matched.contains(&piece.id);
+        let result = if fast { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
         if report(&mut piece, result, send)? {
             done.push(piece);
         } else {
             unplaced.push(piece);
         }
     }
-    // once more round the current place, now against every neighbour; kept unless clearly worse
-    if done.len() >= 3 {
-        for i in 1..done.len() {
-            let others: Vec<Piece> = done.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| p.clone()).collect();
-            let anchors = near_anchors(&done[i], &others, run.params.range);
-            if anchors.len() < 2 {
-                continue;
-            }
-            let name = format!("{} (refine)", label(&done[i]));
-            match run.align(&done[i], &anchors, &name, true) {
-                Ok(found) if found.score >= done[i].score.unwrap_or(0.0) - 0.02 => {
-                    report(&mut done[i], Ok(found), send)?;
-                }
-                Err(Fail::Cancelled) => return Err(Cancelled),
-                _ => {}
-            }
-        }
+    run.no_polish = false;
+    let mut joined = false;
+    if glob && done.len() >= 3 {
+        joined = joint(run, &mut done, send, true)?;
     }
-    joint(run, &mut done, send)?;
+    if glob && !joined {
+        // the pieces have not been polished yet: the per-piece way
+        refine(run, &mut done, 1, send)?;
+    } else if !glob && done.len() >= 3 {
+        refine(run, &mut done, 2, send)?;
+        joint(run, &mut done, send, false)?;
+    }
     // html 4546: pixel-exact seams, each piece against the ones placed before it
     if done.len() >= 2 {
         let stopped = seams::stage(&mut done, None, run.images, run.cancel, run.say, run.params.reshape, &|id, scan| send(Event::Reshaped { id, scan }));
@@ -262,26 +260,49 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], send: &dyn Fn(Eve
     Ok(done)
 }
 
-/// Html `jointPolish` (4544): all placed pieces move together, the first stays. Kept only when it
-/// clearly fits better; a cancel keeps what the refine round gave.
-fn joint(run: &mut Run, done: &mut [Piece], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
-    if !(3..=12).contains(&done.len()) {
-        return Ok(());
+/// Html `refineAll`: once more round the current place, now against every neighbour (at least `min`
+/// of them); kept unless clearly worse.
+fn refine(run: &mut Run, done: &mut [Piece], min: usize, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+    for i in 1..done.len() {
+        let others: Vec<Piece> = done.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| p.clone()).collect();
+        let anchors = near_anchors(&done[i], &others, run.params.range);
+        if anchors.len() < min {
+            continue;
+        }
+        let name = format!("{} (refine)", label(&done[i]));
+        match run.align(&done[i], &anchors, &name, true) {
+            Ok(found) if found.score >= done[i].score.unwrap_or(0.0) - 0.02 => {
+                report(&mut done[i], Ok(found), send)?;
+            }
+            Err(Fail::Cancelled) => return Err(Cancelled),
+            _ => {}
+        }
     }
-    (run.say)("Joint sub-pixel polish".to_string());
-    match solve(run, done) {
+    Ok(())
+}
+
+/// Html `jointPolish` (4544, global 4536): all placed pieces move together, the first stays. Kept only
+/// when it clearly fits better; a cancel keeps what came before. True when kept. `global`: the longer
+/// level list of the global solve.
+fn joint(run: &mut Run, done: &mut [Piece], send: &dyn Fn(Event), global: bool) -> Result<bool, Cancelled> {
+    if !(3..=12).contains(&done.len()) {
+        return Ok(false);
+    }
+    let (text, levels) = if global { ("Global sub-pixel solve", &GLOBAL[..]) } else { ("Joint sub-pixel polish", &LEVELS[..]) };
+    (run.say)(text.to_string());
+    match solve(run, done, levels) {
         Ok(Some(poses)) => {
             for (p, pose) in done.iter_mut().zip(poses).skip(1) {
                 (p.x, p.y, p.rot) = (pose.x, pose.y, pose.th.to_degrees());
                 send(placed(p));
             }
-            Ok(())
+            Ok(true)
         }
-        Ok(None) => Ok(()),
+        Ok(None) => Ok(false),
         Err(Fail::Cancelled) => Err(Cancelled),
         Err(Fail::Why(why)) => {
-            send(Event::Failed(format!("Joint polish skipped: {why}.")));
-            Ok(())
+            send(Event::Failed(format!("{} skipped: {why}.", if global { "Global solve" } else { "Joint polish" })));
+            Ok(false)
         }
     }
 }
