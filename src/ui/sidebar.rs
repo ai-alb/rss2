@@ -112,6 +112,24 @@ impl Sidebar {
         self.map.forget_cells();
         let frame = egui::Frame::new().fill(theme::SURF).inner_margin(PADDING);
         egui::Panel::left("sidebar").exact_size(WIDTH).resizable(false).frame(frame).show(ui, |ui| {
+            // the foot stays in view whatever the cards show (html `#sideFoot` 72, 334-339); it is shown first so the cards get what is left
+            let foot = egui::Frame::new().fill(theme::SURF).inner_margin(egui::Margin { left: PADDING, right: PADDING, top: 10, bottom: PADDING });
+            egui::Panel::bottom("sidebar foot").frame(foot).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                if look.aligning.is_some() {
+                    ui.disable();
+                }
+                export_card::footer(ui, &self.export, sheet, look.exporting, &mut action);
+                let status = look.status;
+                if !status.text.is_empty() {
+                    let colour = match status.tone {
+                        Tone::Plain => theme::MUTED,
+                        Tone::Ok => theme::OK,
+                        Tone::Bad => theme::ERR,
+                    };
+                    ui.label(RichText::new(&status.text).size(11.2).color(colour));
+                }
+            });
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 for (i, card) in self.cards.iter_mut().enumerate() {
@@ -124,7 +142,7 @@ impl Sidebar {
                         } else if i == 1 {
                             align_card::body(ui, &mut self.align, sheet, look.aligning, look.searched, &mut action);
                         } else {
-                            export_card::body(ui, &mut self.export, sheet, look.exporting, &mut action);
+                            export_card::body(ui, &mut self.export);
                         }
                     });
                     // under Scans; it opens again each time it reappears (html `updatePieceUI`)
@@ -201,15 +219,6 @@ fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Lo
     reset_row(ui, action);
     flow(ui);
     ui.label(RichText::new("Drop scans anywhere, in any order.").size(10.64).color(theme::MUTED));
-    let status = look.status;
-    if !status.text.is_empty() {
-        let colour = match status.tone {
-            Tone::Plain => theme::MUTED,
-            Tone::Ok => theme::OK,
-            Tone::Bad => theme::ERR,
-        };
-        ui.label(RichText::new(&status.text).size(11.2).color(colour));
-    }
 }
 
 /// "Add scans…" and the rough overlap field: two equal columns, bottoms level, 34 px controls.

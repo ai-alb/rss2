@@ -13,12 +13,14 @@ const RADIUS: f32 = 16.0;
 /// Shows the stage. `dropping`: files are dragged over the window, show the overlay (html `#drop`, 141, 1052-1066).
 /// Returns true when the drop card was clicked. `enabled` is false while a question is open.
 /// `settings` are the Export card's, the Final look follows them.
-pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool) -> bool {
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut bool) -> bool {
     let mut clicked = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let area = ui.max_rect();
         let ppp = f64::from(ui.ctx().pixels_per_point());
+        // the Help button is there with or without scans
+        super::help::show(ui.ctx(), area, help);
         if sheet.pieces.is_empty() {
             canvas.fin.release();
             let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));

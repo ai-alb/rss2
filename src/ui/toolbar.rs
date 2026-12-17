@@ -21,13 +21,7 @@ pub enum Tool {
 /// Shows the toolbar at the top left of the stage. Mode and outlines change in place.
 pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bool) -> Option<Tool> {
     let mut tool = None;
-    let shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(102) };
-    let frame = egui::Frame::new()
-        .fill(theme::mix(theme::SURF, theme::STAGE, 0.92))
-        .stroke(Stroke::new(1.0, theme::LINE2))
-        .corner_radius(12)
-        .inner_margin(5)
-        .shadow(shadow);
+    let frame = bar_frame();
     egui::Area::new(egui::Id::unique("view toolbar"))
         .order(egui::Order::Foreground)
         .fixed_pos(stage.min + vec2(12.0, 12.0))
@@ -59,6 +53,17 @@ pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bo
             });
         });
     tool
+}
+
+/// The rounded floating bar the toolbar and the Help button sit in.
+pub(super) fn bar_frame() -> egui::Frame {
+    let shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(102) };
+    egui::Frame::new()
+        .fill(theme::mix(theme::SURF, theme::STAGE, 0.92))
+        .stroke(Stroke::new(1.0, theme::LINE2))
+        .corner_radius(12)
+        .inner_margin(5)
+        .shadow(shadow)
 }
 
 fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
@@ -97,7 +102,7 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
 
 /// A button or chip: 32 px high, 10 px side padding, icon left of the text when given.
 /// `on` = switched on (accent tint).
-fn button(ui: &mut egui::Ui, icon: Option<glyph::Glyph>, text: &str, on: bool, tip: &str) -> bool {
+pub(super) fn button(ui: &mut egui::Ui, icon: Option<glyph::Glyph>, text: &str, on: bool, tip: &str) -> bool {
     const GAP: f32 = 7.0;
     let colour = if on { theme::ACCENT_TEXT } else { theme::TEXT };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::semibold(FONT), colour);

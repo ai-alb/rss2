@@ -1,4 +1,4 @@
-//! The Export card (html 298-332) with the size line and the Download button (html 334-339).
+//! The Export card (html 298-332) and the foot of the sidebar with the size line and the Download buttons (html 334-339).
 //! Size, colour, format, name, paper levelling, clean scan noise, seam, DPI, max size.
 
 use eframe::egui::{self, Rect, RichText, UiBuilder};
@@ -11,7 +11,7 @@ use crate::model::sheet::Sheet;
 
 const CONTROL: f32 = 34.0;
 
-pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
     ui.spacing_mut().item_spacing.y = 8.0;
     let top = labelled(ui, &["Output size", "Colour"]);
     choose(ui, top[0], "export-size", &mut s.scale, &SCALES);
@@ -69,7 +69,10 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, sheet: &Sheet, busy: bool, acti
             }
         }
     });
+}
 
+/// The fixed foot of the sidebar (html `#sideFoot` 334-339): size line, Download, Download as PDF.
+pub fn footer(ui: &mut egui::Ui, s: &Settings, sheet: &Sheet, busy: bool, action: &mut Option<Action>) {
     let weak = sheet.pieces.iter().any(|p| p.visible && p.warn);
     let (info, bad) = match sheet.bounds() {
         Some(b) => {

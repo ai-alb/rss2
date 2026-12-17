@@ -36,6 +36,8 @@ pub struct App {
     status: Status,
     /// The "remove all scans?" question is open.
     confirming: bool,
+    /// The Help window is open.
+    help_open: bool,
 }
 
 mod auto;
@@ -56,6 +58,7 @@ impl App {
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
             confirming: false,
+            help_open: false,
         }
     }
 
@@ -416,6 +419,10 @@ impl eframe::App for App {
         for event in self.aligner.poll() {
             self.aligned(event);
         }
+        // Esc closes the Help window first and does nothing else then (html 1020-1024)
+        if self.help_open && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.help_open = false;
+        }
         // Esc stops a running job (html: every long job)
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.exporter.busy() {
@@ -454,7 +461,7 @@ impl eframe::App for App {
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let free = !self.confirming && !self.aligner.busy();
         let busy = self.aligner.busy() || self.loader.busy() || self.exporter.busy();
-        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, hovering && !busy);
+        let clicked = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, hovering && !busy, &mut self.help_open);
         if let Some(text) = self.canvas.fin.take_error() {
             self.say(text, Tone::Bad);
         }
