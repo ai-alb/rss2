@@ -77,6 +77,14 @@ fn range(values: &[usize]) -> Range {
     Range { low, high }
 }
 
+/// A stop from the PNG encoder as text (the estimate passes no stop, so only `Failed` can come).
+fn stop_text(e: Stop) -> String {
+    match e {
+        Stop::Failed(text) => text,
+        Stop::Cancelled => "The size estimate was cancelled.".to_string(),
+    }
+}
+
 fn run(pieces: &[(Piece, Arc<Scan>)], plan: &Plan, s: &Settings, cancel: &AtomicBool) -> Result<Sizes, Stop> {
     let nothing = |_: String| {};
     let layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, &nothing)?;
@@ -118,8 +126,8 @@ fn run(pieces: &[(Piece, Arc<Scan>)], plan: &Plan, s: &Settings, cancel: &Atomic
             .map(|(rows, pic)| {
                 let png = scope.spawn(move || {
                     let bytes = match palette {
-                        Some(p) => p.map(&pic.data).and_then(|index| encode::png_indexed(pic.w, pic.h, &index, &p.plte, 300.0)),
-                        None => encode::png(pic, 300.0),
+                        Some(p) => p.map(&pic.data).and_then(|index| encode::png_indexed(pic.w, pic.h, &index, &p.plte, 300.0, None).map_err(stop_text)),
+                        None => encode::png(pic, 300.0, None).map_err(stop_text),
                     };
                     bytes.map(|b| b.len())
                 });

@@ -159,11 +159,16 @@ fn export(
             None
         };
         say("Encoding PNG\u{2026}".to_string());
+        // html 2167: `Encoding PNG… N %`
+        let percent = |p: usize| say(format!("Encoding PNG\u{2026} {p} %"));
+        let watch = encode::Watch { cancel, say: &percent };
         let png = match &palette {
-            Some(pal) => pal.map(&pic.data).and_then(|index| encode::png_indexed(pic.w, pic.h, &index, &pal.plte, dpi)),
-            None => encode::png(&pic, dpi),
-        }
-        .map_err(Stop::Failed)?;
+            Some(pal) => {
+                let index = pal.map(&pic.data).map_err(Stop::Failed)?;
+                encode::png_indexed(pic.w, pic.h, &index, &pal.plte, dpi, Some(&watch))?
+            }
+            None => encode::png(&pic, dpi, Some(&watch))?,
+        };
         if s.format == Format::Png || png.len() <= max {
             if png.len() > max {
                 msg = format!("Over your {} MB limit: use Auto, Grayscale or a smaller output size.", mb(max));
