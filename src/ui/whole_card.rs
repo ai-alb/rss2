@@ -48,8 +48,8 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look, angle: &mut f64, 
         *action = Some(Action::Straighten);
     }
     let trim = columns(ui, 1);
-    let tip = "Where two scans overlap and one is blurry at its edge, cut that edge off the blurry scan. Only where the other scan holds the same ground sharper. Undo takes it back.";
-    if button(ui, trim[0], None, "Trim blurry edges", false, tip) {
+    let tip = "Where two scans overlap, the overlap is often blurry (paper not pressed onto the glass). Cut a quarter of it off the edge of each scan, so the overlap is half as wide and the seam falls in the middle. Only where the other scan covers the same ground. Undo takes it back.";
+    if button(ui, trim[0], None, "Trim overlap edges", false, tip) {
         *action = Some(Action::Trim);
     }
     let mut grid = look.grid;

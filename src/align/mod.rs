@@ -26,7 +26,7 @@ pub struct Params {
     pub auto_load: bool,
     /// Auto-Fix & Align: after aligning, turn the stitched picture upright by its lines.
     pub straighten: bool,
-    /// Auto-Fix & Align: after aligning, cut the blurry edge of a scan where a neighbour covers the same ground sharper.
+    /// Auto-Fix & Align: after aligning, cut a quarter of each overlap off the edge of each scan facing another scan.
     pub trim: bool,
     /// Most that is cut from one edge, in percent of the scan's length across it.
     pub trim_max: f64,

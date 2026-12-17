@@ -1,7 +1,9 @@
-//! Trimming the blurry edge of a scan where another scan holds the same ground sharper (design D31).
-//! It looks at small grey pictures of the pieces as they lie, never at a scan's own pixels. It cuts only
-//! where a neighbour covers the strip, so no ink is lost, and it leaves the overlap wide enough for the
-//! seam. No html twin.
+//! Trimming the edge of a scan where another scan covers the same ground (design D31). The overlap of two
+//! scans is blurry on both (paper not pressed onto the glass), so each scan loses a quarter of the overlap
+//! from its edge facing the other: the overlap halves and the seam falls in the middle of it. It looks at
+//! small grey pictures of the pieces as they lie, never at a scan's own pixels. It cuts only where a
+//! neighbour covers the strip, so no ink is lost, and it leaves the overlap wide enough for the seam.
+//! No html twin.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,12 +21,6 @@ const GRID_PIXELS: f64 = 8.0e6;
 const BIN: f64 = 4.0;
 /// Overlap that stays after the trims, in sheet pixels (the seam blend is 40).
 const KEEP: f64 = 160.0;
-/// A step is blurry when the scan holds less than this share of its neighbour's detail ...
-const RATIO: f64 = 0.5;
-/// ... and the neighbour has at least this much more detail per pixel (grey levels).
-const GAP: f64 = 1.0;
-/// Pixels with detail in both scans that a step needs before it counts.
-const NEED: u32 = 24;
 /// Ink pixels without a neighbour that a step may hold and still be cut. More: it is left.
 const BARE: u32 = 2;
 /// Dark pixels this close (grid pixels) to ground a neighbour covers are blur smeared over from there, not ink.
@@ -33,6 +29,8 @@ const SMEAR: i64 = 3;
 const INK: f32 = 35.0;
 /// Cuts under this many sheet pixels are not made.
 const LEAST: f64 = 30.0;
+/// How far from an edge overlap is looked for, as a share of the scan's length across.
+const REACH: f64 = 0.6;
 /// More pieces than this are not looked at.
 const MAX_PIECES: usize = 12;
 /// No scan here.
@@ -43,8 +41,6 @@ const SIDES: [Side; 4] = [Side::Left, Side::Right, Side::Top, Side::Bottom];
 /// One piece drawn on the grid of the whole layout.
 struct Raster {
     luma: Vec<f32>,
-    /// Modified Laplacian (detail); negative where a neighbour pixel lies outside the piece.
-    lap: Vec<f32>,
     /// Nearest edge of the cropped scan (index in `SIDES`), `NONE` where the scan is not.
     side: Vec<u8>,
     /// Sheet pixels to that edge.
@@ -56,7 +52,7 @@ struct Raster {
 fn raster(p: &Piece, scan: &Scan, b: &Bounds, k: f64, (w, h): (usize, usize)) -> Raster {
     let pic = &scan.preview;
     let (pw, ph) = (pic.w as usize, pic.h as usize);
-    let mut out = Raster { luma: vec![0.0; w * h], lap: vec![-1.0; w * h], side: vec![NONE; w * h], depth: vec![0.0; w * h], paper: 255.0 };
+    let mut out = Raster { luma: vec![0.0; w * h], side: vec![NONE; w * h], depth: vec![0.0; w * h], paper: 255.0 };
     if pw == 0 || ph == 0 || pic.rgba.len() < pw * ph * 4 {
         return out;
     }
@@ -123,33 +119,12 @@ fn raster(p: &Piece, scan: &Scan, b: &Bounds, k: f64, (w, h): (usize, usize)) ->
             break;
         }
     }
-    // detail: the modified Laplacian (Nayar and Nakagawa), where all four neighbours are inside the piece
-    let lap = crate::par::map(h, |y| {
-        let mut line = vec![-1f32; w];
-        if y == 0 || y + 1 >= h {
-            return line;
-        }
-        for x in 1..w.saturating_sub(1) {
-            let i = y * w + x;
-            if [i, i - 1, i + 1, i - w, i + w].iter().any(|&j| out.side[j] == NONE) {
-                continue;
-            }
-            let twice = out.luma[i] * 2.0;
-            line[x] = (twice - out.luma[i - 1] - out.luma[i + 1]).abs() + (twice - out.luma[i - w] - out.luma[i + w]).abs();
-        }
-        line
-    });
-    out.lap = lap.concat();
     out
 }
 
 /// What the pixels of one piece, one step from one edge, say.
 #[derive(Clone, Copy, Default)]
 struct Bin {
-    /// Detail of this piece and of the sharpest other piece, summed over `pairs` pixels.
-    mine: f64,
-    other: f64,
-    pairs: u32,
     /// Pixels another piece covers, ink pixels nobody else covers, all pixels.
     covered: u32,
     bare: u32,
@@ -180,14 +155,7 @@ fn gather(i: usize, all: &[Raster], reach: [f64; 4], k: f64, w: usize) -> [Vec<B
         };
         bin.total += 1;
         if covers[idx] {
-            // the sharpest of the other scans here
-            let best = all.iter().enumerate().filter(|&(j, o)| j != i && o.side[idx] != NONE).fold(-1f32, |most, (_, o)| most.max(o.lap[idx]));
             bin.covered += 1;
-            if me.lap[idx] >= 0.0 && best >= 0.0 {
-                bin.mine += f64::from(me.lap[idx]);
-                bin.other += f64::from(best);
-                bin.pairs += 1;
-            }
         } else if me.luma[idx] < me.paper - INK && !near(idx) {
             bin.bare += 1;
         }
@@ -195,39 +163,22 @@ fn gather(i: usize, all: &[Raster], reach: [f64; 4], k: f64, w: usize) -> [Vec<B
     bins
 }
 
-/// Sheet pixels to cut from one edge. Steps are walked from the edge inwards: blurry ones extend the
-/// cut, steps with ink nobody else holds stop it, two sharp ones in a row stop it, steps without detail
-/// to compare are passed.
+/// Sheet pixels to cut from one edge: a quarter of the overlap depth, so that the overlap halves when the
+/// scan on the other side does the same. Never more than `limit`, never leaves less than `KEEP` overlap,
+/// stops at a step with ink that nobody else covers.
 fn cut(bins: &[Bin], limit: f64, k: f64) -> f64 {
     let step = BIN / k;
     // overlap depth: steps from the edge that another piece covers by half or more
     let depth = bins.iter().take_while(|b| b.total > 0 && b.covered * 2 >= b.total).count() as f64 * step;
-    // two pieces may trim the same overlap from both ends
-    let room = ((depth - KEEP) / 2.0).max(0.0).min(limit);
-    let (mut last, mut sharp) = (0usize, 0);
+    let want = (depth / 4.0).min((depth - KEEP) / 2.0).min(limit).max(0.0);
+    let mut allowed = 0.0;
     for (n, b) in bins.iter().enumerate() {
-        if n as f64 * step >= room || b.bare > BARE {
+        if n as f64 * step >= want || b.bare > BARE {
             break;
         }
-        if b.pairs < NEED {
-            continue;
-        }
-        let pairs = f64::from(b.pairs);
-        if b.mine < RATIO * b.other && (b.other - b.mine) / pairs >= GAP {
-            last = n + 1;
-            sharp = 0;
-        } else if b.other / pairs >= GAP {
-            sharp += 1;
-            if sharp >= 2 {
-                break;
-            }
-        }
+        allowed = (n + 1) as f64 * step;
     }
-    if last == 0 {
-        return 0.0;
-    }
-    // one step more, for the soft end of the blur
-    ((last + 1) as f64 * step).min(room)
+    allowed.min(want)
 }
 
 /// The cuts to make: piece id, side of its scan, sheet pixels. `limit`: most to cut from one edge, as a
@@ -268,7 +219,15 @@ pub fn plan(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>, limit: f64) -> R
             [across_x, across_x, across_y, across_y]
         })
         .collect();
-    let gathered = crate::par::map(list.len(), |i| gather(i, &rasters, limits[i].map(|v| v + KEEP), k, w));
+    let reaches: Vec<[f64; 4]> = list
+        .iter()
+        .map(|p| {
+            let (cw, ch) = p.cropped();
+            let (across_x, across_y) = (f64::from(cw) * REACH, f64::from(ch) * REACH);
+            [across_x, across_x, across_y, across_y]
+        })
+        .collect();
+    let gathered = crate::par::map(list.len(), |i| gather(i, &rasters, reaches[i], k, w));
     let mut cuts = Vec::new();
     for (i, bins) in gathered.iter().enumerate() {
         for (s, side) in SIDES.into_iter().enumerate() {
@@ -305,8 +264,8 @@ pub fn apply(pieces: &mut [Piece], cuts: &[(u32, Side, u32)]) -> String {
         }
     }
     if parts.is_empty() {
-        "No blurry overlap edges found.".to_string()
+        "No overlap edges to trim.".to_string()
     } else {
-        format!("Trimmed blurry edges: {}.", parts.join(", "))
+        format!("Trimmed overlap edges: {}.", parts.join(", "))
     }
 }

@@ -281,13 +281,13 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     Ok(())
 }
 
-/// Trims the blurry overlap edges and straightens the aligned picture, as far as they are switched on.
+/// Trims the overlap edges and straightens the aligned picture, as far as they are switched on.
 /// A seam fit may have bent scans by now: their first images are close enough to measure on. The trim
-/// comes first, so the straightening sees the sharper side of each overlap.
+/// comes first, so the straightening sees the picture as it will be cut.
 fn finishing(run: &Run, pieces: &mut [Piece]) -> Vec<String> {
     let mut notes = Vec::new();
     if run.params.trim && pieces.len() >= 2 {
-        (run.say)("Trimming blurry edges\u{2026}".to_string());
+        (run.say)("Trimming overlap edges\u{2026}".to_string());
         match finish::trim::plan(pieces, run.images, run.params.trim_max / 100.0) {
             Ok(cuts) if !cuts.is_empty() => notes.push(finish::trim::apply(pieces, &cuts)),
             Ok(_) => {}

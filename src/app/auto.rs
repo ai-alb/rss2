@@ -109,17 +109,17 @@ impl App {
         }
     }
 
-    /// "Trim blurry edges": cuts the blurry edge off a scan where a neighbour holds the same ground
-    /// sharper (design D31).
+    /// "Trim overlap edges": each scan loses a quarter of every overlap from its edge facing the other scan
+    /// (design D31).
     pub(super) fn trim_edges(&mut self) {
         if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
             return;
         }
         let limit = self.sidebar.align.trim_max / 100.0;
         match finish::trim::plan(&self.sheet.pieces, &self.sheet.images, limit) {
-            Ok(cuts) if cuts.is_empty() => self.say("No blurry overlap edges found.", Tone::Ok),
+            Ok(cuts) if cuts.is_empty() => self.say("No overlap edges to trim.", Tone::Ok),
             Ok(cuts) => {
-                self.sheet.remember("trim blurry edges");
+                self.sheet.remember("trim overlap edges");
                 let text = finish::trim::apply(&mut self.sheet.pieces, &cuts);
                 self.say(text, Tone::Ok);
             }

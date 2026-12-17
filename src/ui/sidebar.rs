@@ -80,7 +80,7 @@ pub enum Action {
     TurnAll(f64),
     /// Turn the whole image upright by its own lines.
     Straighten,
-    /// Cut the blurry edges off scans where a neighbour covers the same ground sharper.
+    /// Cut a quarter of each overlap off the edge of each scan facing another scan.
     Trim,
     /// All four borders a step wider (1) or narrower (-1).
     Borders(i32),

@@ -56,8 +56,8 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
     let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
     super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
-    let tip = "Auto-Fix & Align only: where two scans overlap and one is blurry at its edge (paper lifted off the glass), cut that edge off the blurry scan. Only where the other scan holds the same ground sharper, so nothing is lost, and the overlap stays wide enough for the seam. Undo takes it back.";
-    super::check::checkbox(ui, &mut params.trim, "Trim blurry overlap edges after aligning").on_hover_text(tip);
+    let tip = "Auto-Fix & Align only: where two scans overlap, the overlap is often blurry (paper not pressed onto the glass). After aligning, cut a quarter of it off the edge of each scan, so the overlap is half as wide and the seam falls in the middle. Only where the other scan covers the same ground, and the overlap stays wide enough for the seam. Undo takes it back.";
+    super::check::checkbox(ui, &mut params.trim, "Trim overlap edges after aligning").on_hover_text(tip);
     status(ui, sheet);
     if !searched.is_empty() {
         ui.label(RichText::new(searched).size(11.2).color(theme::MUTED));
