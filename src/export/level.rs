@@ -1,6 +1,8 @@
 //! Paper tone levelling (html `sbPaperGrid` 1773, `sbApplyGrid` 1807, `sbPieceData` 1884-1890):
 //! how far the paper is from white, smoothly across one piece, and a gain that pulls it towards white.
 
+use std::thread;
+
 use super::pixels::{self, byte, PieceData};
 
 /// Block size of the paper estimate in pixels.
@@ -153,22 +155,30 @@ fn axis(n: usize, len: usize, pos: usize) -> (usize, usize, f32) {
 }
 
 /// Multiplies every pixel by the gain, interpolated between the block centres.
+/// No row depends on another: one band of rows per core (html did this on the card for big pieces).
 fn apply_grid(d: &mut [u8], w: usize, h: usize, grid: &Grid) {
     let (nx, ny, g) = (grid.nx, grid.ny, &grid.g);
     let xs: Vec<(usize, usize, f32)> = (0..w).map(|x| axis(nx, w, x)).collect();
-    for y in 0..h {
-        let (j0, j1, ty) = axis(ny, h, y);
-        let row = &mut d[y * w * 3..(y + 1) * w * 3];
-        for (x, &(x0, x1, tx)) in xs.iter().enumerate() {
-            let (a, b) = ((j0 * nx + x0) * 3, (j0 * nx + x1) * 3);
-            let (c, e) = ((j1 * nx + x0) * 3, (j1 * nx + x1) * 3);
-            for k in 0..3 {
-                let top = g[a + k] + (g[b + k] - g[a + k]) * tx;
-                let bottom = g[c + k] + (g[e + k] - g[c + k]) * tx;
-                row[x * 3 + k] = byte(f32::from(row[x * 3 + k]) * (top + (bottom - top) * ty));
-            }
+    let ys: Vec<(usize, usize, f32)> = (0..h).map(|y| axis(ny, h, y)).collect();
+    let band = h.div_ceil(thread::available_parallelism().map_or(2, usize::from)).max(1);
+    thread::scope(|scope| {
+        for (part, rows) in d[..w * h * 3].chunks_mut(band * w * 3).zip(ys.chunks(band)) {
+            let xs = &xs;
+            scope.spawn(move || {
+                for (row, &(j0, j1, ty)) in part.chunks_exact_mut(w * 3).zip(rows) {
+                    for (x, &(x0, x1, tx)) in xs.iter().enumerate() {
+                        let (a, b) = ((j0 * nx + x0) * 3, (j0 * nx + x1) * 3);
+                        let (c, e) = ((j1 * nx + x0) * 3, (j1 * nx + x1) * 3);
+                        for k in 0..3 {
+                            let top = g[a + k] + (g[b + k] - g[a + k]) * tx;
+                            let bottom = g[c + k] + (g[e + k] - g[c + k]) * tx;
+                            row[x * 3 + k] = byte(f32::from(row[x * 3 + k]) * (top + (bottom - top) * ty));
+                        }
+                    }
+                }
+            });
         }
-    }
+    });
 }
 
 /// `src` (RGB, sw x sh) scaled to dw x dh by area averaging.
