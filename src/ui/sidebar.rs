@@ -158,7 +158,8 @@ impl Sidebar {
                     ui.label(RichText::new(&status.text).size(12.6).color(colour));
                 }
             });
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // wheel scrolls the sidebar 3 times faster than the egui default (design D39)
+            egui::ScrollArea::vertical().auto_shrink([false, false]).wheel_scroll_multiplier(egui::vec2(1.0, 3.0)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 for (i, card) in self.cards.iter_mut().enumerate() {
                     show_card(ui, card, "", |ui| {

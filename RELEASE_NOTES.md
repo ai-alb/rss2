@@ -1,1 +1,3 @@
-# v0.65
+# v0.66
+
+Sidebar scrolls three times faster with the mouse wheel.
