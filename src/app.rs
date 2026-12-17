@@ -188,6 +188,21 @@ impl App {
         }
     }
 
+    fn redo(&mut self) {
+        // same guards as undo
+        if self.loader.busy() {
+            self.say("Still loading the previous scans...", Tone::Plain);
+            return;
+        }
+        if self.canvas.dragging() || self.aligner.busy() {
+            return;
+        }
+        self.canvas.set_cropping(false);
+        if let Some(label) = self.sheet.redo() {
+            self.say(format!("Redid {label}."), Tone::Ok);
+        }
+    }
+
     fn act_piece(&mut self, action: PieceAction) {
         let Some(id) = self.sheet.sel else {
             return;
@@ -371,6 +386,7 @@ impl App {
             }
             Action::Piece(action) => self.act_piece(action),
             Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
             Action::AddMany => self.start(ctx, None, None),
             Action::AddOne(row, col) => self.start(ctx, Some((row, col)), None),
             Action::ResetLayout => {
@@ -453,6 +469,15 @@ impl eframe::App for App {
             });
         if undo_key {
             self.undo();
+        }
+        // Ctrl+Y or Ctrl+Shift+Z
+        let redo_key = !self.confirming
+            && !ctx.text_edit_focused()
+            && ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y) || i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z)
+            });
+        if redo_key {
+            self.redo();
         }
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left

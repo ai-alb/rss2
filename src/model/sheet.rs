@@ -39,6 +39,8 @@ pub struct Sheet {
     pub align_secs: Option<f64>,
     next_id: u32,
     history: History<Snapshot>,
+    /// Steps that undo took back, newest last; a new change drops them.
+    redo: Vec<(&'static str, Snapshot)>,
     /// The last merging edit: piece, kind, time.
     once: Option<(u32, &'static str, Instant)>,
 }
@@ -56,6 +58,7 @@ impl Sheet {
             align_secs: None,
             next_id: 1,
             history: History::new(),
+            redo: Vec::new(),
             once: None,
         }
     }
@@ -330,13 +333,20 @@ impl Sheet {
     /// Takes back the last change and returns its name. The rough overlap stays as it is.
     pub fn undo(&mut self) -> Option<&'static str> {
         self.once = None;
-        let (label, s) = self.history.pop()?;
-        self.pieces = s.pieces;
-        self.images = s.images;
-        self.rows = s.rows;
-        self.cols = s.cols;
-        self.sel = s.sel;
-        self.turned = s.turned;
+        let (label, before) = self.history.pop()?;
+        let now = self.snapshot();
+        self.redo.push((label, now));
+        self.restore(before);
+        Some(label)
+    }
+
+    /// Brings back the change that undo took back last, and returns its name.
+    pub fn redo(&mut self) -> Option<&'static str> {
+        self.once = None;
+        let (label, after) = self.redo.pop()?;
+        let now = self.snapshot();
+        self.history.push(label, now);
+        self.restore(after);
         Some(label)
     }
 
@@ -345,18 +355,38 @@ impl Sheet {
         self.history.label()
     }
 
+    /// What `redo` would bring back.
+    pub fn redo_label(&self) -> Option<&'static str> {
+        self.redo.last().map(|&(label, _)| label)
+    }
+
     /// Remembers the state as it is now, before a change that gets its own undo step called `label`.
+    /// A new change ends the redo steps.
     pub fn remember(&mut self, label: &'static str) {
         self.once = None;
-        let state = Snapshot {
+        self.redo.clear();
+        let state = self.snapshot();
+        self.history.push(label, state);
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
             pieces: self.pieces.clone(),
             images: self.images.clone(),
             rows: self.rows,
             cols: self.cols,
             sel: self.sel,
             turned: self.turned,
-        };
-        self.history.push(label, state);
+        }
+    }
+
+    fn restore(&mut self, s: Snapshot) {
+        self.pieces = s.pieces;
+        self.images = s.images;
+        self.rows = s.rows;
+        self.cols = s.cols;
+        self.sel = s.sel;
+        self.turned = s.turned;
     }
 
     /// Removes every scan and the undo steps (this cannot be undone). The rough overlap stays.
@@ -368,6 +398,7 @@ impl Sheet {
         self.rows = 1;
         self.cols = 2;
         self.history.clear();
+        self.redo.clear();
         self.once = None;
     }
 }

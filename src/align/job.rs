@@ -143,7 +143,8 @@ impl Aligner {
                 parts.push(format!("Seams: {:.2} s, {who}", run.seam_time.as_secs_f64()));
                 gpu_error = gpu_error.or(failed);
             }
-            parts.extend(crate::diag::take());
+            // the detail lines are not shown (user 2026-12-17); the timings stay in `diag` for later
+            crate::diag::take();
             if !parts.is_empty() || gpu_error.is_some() {
                 send(Event::Searched { line: parts.join("\n"), gpu_error });
             }

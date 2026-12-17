@@ -19,6 +19,7 @@ const KEYS: &[(&[&str], &str)] = &[
     (&["A", "D"], "fine rotate 0.01\u{b0}"),
     (&["[", "]"], "previous / next piece"),
     (&["Ctrl", "+", "Z"], "undo last change"),
+    (&["Ctrl", "+", "Y", "/", "Ctrl", "+", "Shift", "+", "Z"], "redo"),
     (&["Esc"], "leave crop mode \u{b7} cancel a running job \u{b7} close this window"),
     (
         &["Alt", "+", "Wheel"],

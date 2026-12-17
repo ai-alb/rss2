@@ -9,6 +9,7 @@ pub enum Glyph {
     Download,
     Upload,
     Undo,
+    Redo,
     Outline,
     Fit,
     Move,
@@ -137,6 +138,21 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
                 (17.25, 19.26),
                 (14.5, 20.0),
                 (11.0, 20.0),
+            ],
+        ],
+        // the undo arrow mirrored left to right
+        Glyph::Redo => &[
+            &[(15.0, 14.0), (20.0, 9.0), (15.0, 4.0)],
+            &[
+                (20.0, 9.0),
+                (9.5, 9.0),
+                (6.75, 9.74),
+                (4.74, 11.75),
+                (4.0, 14.5),
+                (4.74, 17.25),
+                (6.75, 19.26),
+                (9.5, 20.0),
+                (13.0, 20.0),
             ],
         ],
     };

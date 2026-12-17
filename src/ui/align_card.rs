@@ -5,7 +5,7 @@ use eframe::egui::{self, RichText};
 
 use super::export_card::choose;
 use super::piece::{button, columns, labelled, number, number_with, Wheel};
-use super::sidebar::{tint_button, undo_button, Action};
+use super::sidebar::{redo_button, tint_button, undo_button, Action};
 use super::{glyph, theme};
 use crate::align::Params;
 use crate::model::sheet::Sheet;
@@ -37,9 +37,12 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     if button(ui, row[1], None, "Align all", false, tip) {
         *action = Some(Action::AlignAll);
     }
-    let row = columns(ui, 1);
+    let row = columns(ui, 2);
     if undo_button(ui, row[0], sheet.undo_label()) {
         *action = Some(Action::Undo);
+    }
+    if redo_button(ui, row[1], sheet.redo_label()) {
+        *action = Some(Action::Redo);
     }
     let tip = "Let the aligner also correct small tilts (up to Max tilt) while matching.";
     super::check::checkbox(ui, &mut params.rotate, "Also correct rotation").on_hover_text(tip);

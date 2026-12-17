@@ -56,6 +56,7 @@ pub enum Action {
     ResetLayout,
     RemoveAll,
     Undo,
+    Redo,
     Piece(PieceAction),
     /// Stitch and save the image.
     Export,
@@ -298,13 +299,22 @@ pub fn delete_button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, 
     response.clicked()
 }
 
-/// Full width button with the undo arrow, greyed out while there is nothing to undo.
+/// Button with the undo arrow, greyed out while there is nothing to undo.
 pub(super) fn undo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> bool {
+    history_button(ui, rect, "Undo", glyph::Glyph::Undo, "Ctrl+Z", last)
+}
+
+/// Button with the redo arrow, greyed out while there is nothing to redo.
+pub(super) fn redo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> bool {
+    history_button(ui, rect, "Redo", glyph::Glyph::Redo, "Ctrl+Y", last)
+}
+
+fn history_button(ui: &mut egui::Ui, rect: Rect, name: &str, mark: glyph::Glyph, key: &str, last: Option<&str>) -> bool {
     const ICON: f32 = 13.85;
     const GAP: f32 = 7.0;
     let enabled = last.is_some();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let response = ui.interact(rect, ui.make_persistent_id("undo"), sense);
+    let response = ui.interact(rect, ui.make_persistent_id(name), sense);
     let fill = if enabled && response.hovered() { theme::SURF3 } else { theme::SURF2 };
     // html `button:disabled`: opacity .4
     let opacity = if enabled { 1.0 } else { 0.4 };
@@ -313,10 +323,10 @@ pub(super) fn undo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> 
     let line = Stroke::new(1.0, theme::fade(theme::LINE2, opacity));
     painter.rect(rect, 8.0, theme::fade(fill, opacity), line, StrokeKind::Inside);
     let at = pos2(rect.center().x + (ICON + GAP) / 2.0, rect.center().y);
-    let shown = painter.text(at, Align2::CENTER_CENTER, "Undo", theme::regular(12.04), text);
+    let shown = painter.text(at, Align2::CENTER_CENTER, name, theme::regular(12.04), text);
     let icon = Rect::from_center_size(pos2(shown.left() - GAP - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-    glyph::draw(painter, icon, glyph::Glyph::Undo, text);
-    let tip = last.map_or_else(|| "Nothing to undo (Ctrl+Z).".to_string(), |l| format!("Undo {l} (Ctrl+Z)."));
+    glyph::draw(painter, icon, mark, text);
+    let tip = last.map_or_else(|| format!("Nothing to {} ({key}).", name.to_lowercase()), |l| format!("{name} {l} ({key})."));
     let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     response.on_hover_text(tip).clicked() && enabled
 }

@@ -1,3 +1,3 @@
-# v0.41
+# v0.42
 
-Same result, a little less memory work in the seam fit. Timing lines show hundredths of a second.
+Redo (Ctrl+Y, Ctrl+Shift+Z, button next to Undo). Timing detail lines under the Align card are gone.
