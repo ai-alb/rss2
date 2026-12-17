@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread;
 
+use super::arrange::quarter;
 use super::orient::orient;
 use crate::io::decode::Scan;
 use crate::io::thumb::Thumb;
@@ -233,14 +234,32 @@ fn quarter_turn(pieces: &mut [Piece], list: &[usize]) {
     }
 }
 
-/// Turns a group of matched pieces as a whole to the quarter turn whose ink and headings look most
-/// upright (html `afOrientGroup`).
-pub fn orient_group(pieces: &mut [Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) {
+/// Mean over the listed pieces of the letter-shape vote (`lines.rs`) for the way each lies now (design
+/// D38). `texts`: piece index -> (vote, the turn it is for). A piece without a vote counts 0.
+fn text_vote(pieces: &[Piece], list: &[usize], texts: &HashMap<usize, (f64, u32)>) -> f64 {
+    let sum: f64 = list
+        .iter()
+        .filter_map(|i| {
+            let &(vote, base) = texts.get(i)?;
+            Some(match (quarter(&pieces[*i]) + 360 - base) % 360 {
+                0 => vote,
+                180 => -vote,
+                _ => 0.0,
+            })
+        })
+        .sum();
+    sum / list.len().max(1) as f64
+}
+
+/// Turns a group of matched pieces as a whole to the quarter turn whose ink, headings and letter
+/// shapes look most upright (html `afOrientGroup`, the letter shapes are design D38).
+pub fn orient_group(pieces: &mut [Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>, texts: &HashMap<usize, (f64, u32)>) {
     let mut scores = [0.0f64; 4];
+    let mut plain = [0.0f64; 4];
     let mut cues = Vec::new();
-    for score in &mut scores {
-        *score = match assemble(pieces, list, images) {
-            None => -1.0,
+    for (n, score) in scores.iter_mut().enumerate() {
+        let (without, with) = match assemble(pieces, list, images) {
+            None => (-1.0, -1.0),
             Some(a) => {
                 let o = orient(&a.luma, a.w, a.h);
                 let level = if !o.ambiguous && !o.vertical { 0.25 } else { 0.0 };
@@ -251,22 +270,29 @@ pub fn orient_group(pieces: &mut [Piece], list: &[usize], images: &HashMap<u32, 
                     _ => 0.0,
                 };
                 cues.push(format!("{text}, eV {:.2} eH {:.2}", o.ev, o.eh));
-                o.ev + 0.5 * o.eh + level + heading
+                let base = o.ev + 0.5 * o.eh + level + heading;
+                (base, base + text_vote(pieces, list, texts))
             }
         };
+        plain[n] = without;
+        *score = with;
         quarter_turn(pieces, list);
     }
-    let mut best = 0;
+    let (mut best, mut best_plain) = (0, 0);
     for k in 1..4 {
         if scores[k] > scores[best] {
             best = k;
         }
+        if plain[k] > plain[best_plain] {
+            best_plain = k;
+        }
     }
+    let by_text = if best != best_plain { " (text lines)" } else { "" };
     for _ in 0..best {
         quarter_turn(pieces, list);
     }
     let shown: Vec<String> = scores.iter().map(|s| format!("{s:.2}")).collect();
-    crate::diag::note(format!("Group turn: picked {best} of scores {} ({})", shown.join(" "), cues.join("; ")));
+    crate::diag::note(format!("Group turn: picked {best}{by_text} of scores {} ({})", shown.join(" "), cues.join("; ")));
     // the four scoring turns came full circle
     for &i in list {
         pieces[i].rot -= 360.0;

@@ -73,8 +73,8 @@ impl Maps {
     }
 }
 
-/// How upright a piece looks at turn `t`.
-fn upright(n: &Node, t: u32) -> f64 {
+/// How upright a piece looks at turn `t`. `text`: the letter-shape vote counts too (design D38).
+fn upright(n: &Node, t: u32, text: bool) -> f64 {
     let o = &n.orient;
     let vertical = if o.ambiguous { n.turn % 180 == 90 } else { o.vertical };
     let (base, e) = if vertical { (90, o.ev) } else { (0, o.eh) };
@@ -87,11 +87,12 @@ fn upright(n: &Node, t: u32) -> f64 {
         -1.0
     };
     let e = if o.ambiguous { e * 0.5 } else { e };
-    // `text` is 0.0 for an ambiguous piece
+    // the vote is 0.0 for an ambiguous piece
+    let vote = if text { o.text } else { 0.0 };
     if d == 0 {
-        s += e + o.text;
+        s += e + vote;
     } else if d == 180 {
-        s -= e + o.text;
+        s -= e + vote;
     }
     s + if t == n.turn { 0.02 } else { 0.0 }
 }
@@ -237,16 +238,23 @@ pub fn solve(nodes: &[Node], scale: f64, cancel: &AtomicBool, say: &dyn Fn(usize
         }
         let mut up = 0;
         if free {
-            let mut scored: Vec<(f64, u32)> = (0..4)
-                .map(|q| {
-                    let r = q * 90;
-                    let sum: f64 = list.iter().filter_map(|&k| relative[k].map(|t| upright(&nodes[k], (r + t) % 360))).sum();
-                    (sum, r)
-                })
-                .collect();
-            scored.sort_by(|p, q| q.0.total_cmp(&p.0));
+            let rank = |text: bool| -> Vec<(f64, u32)> {
+                let mut scored: Vec<(f64, u32)> = (0..4)
+                    .map(|q| {
+                        let r = q * 90;
+                        let sum: f64 = list.iter().filter_map(|&k| relative[k].map(|t| upright(&nodes[k], (r + t) % 360, text))).sum();
+                        (sum, r)
+                    })
+                    .collect();
+                scored.sort_by(|p, q| q.0.total_cmp(&p.0));
+                scored
+            };
+            let scored = rank(true);
+            // the letter shapes changed the winner
+            let by_text = list.iter().any(|&k| nodes[k].orient.text != 0.0) && rank(false)[0].1 != scored[0].1;
             let votes: Vec<String> = scored.iter().map(|(s, r)| format!("{r}:{s:.2}")).collect();
-            crate::diag::note(format!("Up vote of {} pieces (turn:score): {}", list.len(), votes.join(" ")));
+            let note = if by_text { " (text lines)" } else { "" };
+            crate::diag::note(format!("Up vote of {} pieces (turn:score): {}{note}", list.len(), votes.join(" ")));
             up = scored[0].1;
             out.guess |= scored[0].0 - scored[1].0 < 0.3;
             out.groups.push(list.clone());

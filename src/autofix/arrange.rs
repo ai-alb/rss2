@@ -43,7 +43,7 @@ fn label(p: &Piece) -> String {
 }
 
 /// The quarter turn the piece has now: 0, 90, 180 or 270.
-fn quarter(p: &Piece) -> u32 {
+pub(super) fn quarter(p: &Piece) -> u32 {
     ((p.rot / 90.0).round() as i64).rem_euclid(4) as u32 * 90
 }
 
@@ -133,9 +133,14 @@ pub fn run(
                 let (o, now) = (&nodes[k].orient, nodes[k].turn);
                 let vertical = if o.ambiguous { now % 180 == 90 } else { o.vertical };
                 let (base, e) = if vertical { (90, o.ev) } else { (0, o.eh) };
-                guess |= work.len() > 1 && e.abs() < 0.1;
-                if e.abs() >= 0.05 {
-                    base + if e < 0.0 { 180 } else { 0 }
+                // letter shapes count beside the ink balance (design D38)
+                let s = e + o.text;
+                guess |= work.len() > 1 && s.abs() < 0.1;
+                if s.abs() >= 0.05 {
+                    if o.text != 0.0 && (e.abs() < 0.05 || (e < 0.0) != (s < 0.0)) {
+                        crate::diag::note(format!("Which way up {}: from text lines (vote {:+.2}, ink {e:+.2})", label(&pieces[owner[k]]), o.text));
+                    }
+                    base + if s < 0.0 { 180 } else { 0 }
                 } else if now % 180 == base {
                     now
                 } else {
@@ -153,6 +158,13 @@ pub fn run(
         p.score = None;
         p.warn = false;
     }
+    // letter-shape vote of each piece and the turn it is for, for the group turn below
+    let texts: HashMap<usize, (f64, u32)> = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.orient.text != 0.0)
+        .map(|(k, n)| (owner[k], (n.orient.text, if n.orient.vertical { 90 } else { 0 })))
+        .collect();
     drop(nodes);
 
     if whole {
@@ -200,7 +212,7 @@ pub fn run(
             return Err(Stop::Cancelled);
         }
         let list: Vec<usize> = group.iter().map(|&k| owner[k]).collect();
-        flip::orient_group(&mut pieces, &list, images);
+        flip::orient_group(&mut pieces, &list, images, &texts);
     }
 
     let secs = |d: std::time::Duration| d.as_secs_f64();
