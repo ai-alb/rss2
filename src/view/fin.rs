@@ -5,7 +5,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -52,6 +52,8 @@ struct Shown {
 pub struct Fin {
     cache: Arc<PieceCache>,
     cancel: Arc<AtomicBool>,
+    /// Held by the render that is working: a newer render waits for it, so only one builds piece pictures at a time.
+    turn: Arc<Mutex<()>>,
     rx: Option<Receiver<Result<Vec<u8>, Stop>>>,
     /// What the running or the last render was asked for: pieces + settings, and the view.
     asked: Option<(u64, u64)>,
@@ -73,6 +75,7 @@ impl Fin {
         Self {
             cache: Arc::new(PieceCache::default()),
             cancel: Arc::new(AtomicBool::new(false)),
+            turn: Arc::new(Mutex::new(())),
             rx: None,
             asked: None,
             waiting: None,
@@ -220,13 +223,16 @@ impl Fin {
         self.cancel = Arc::clone(&cancel);
         let request = Request { pieces, settings: settings.clone(), x0, y0, w: w as u32, h: h as u32, k, ds };
         let cache = Arc::clone(&self.cache);
+        let turn = Arc::clone(&self.turn);
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.busy = true;
         self.coming = Some(Coming { sig: key.0, x0, y0, ww: w / k, wh: h / k, w: w as usize, h: h as usize });
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let result = preview::render(&request, &cache, &cancel);
+            // a render that a newer request has stopped while it waited never starts
+            let _turn = turn.lock().unwrap_or_else(|held| held.into_inner());
+            let result = if cancel.load(Ordering::Relaxed) { Err(Stop::Cancelled) } else { preview::render(&request, &cache, &cancel) };
             let _ = tx.send(result);
             ctx.request_repaint();
         });
