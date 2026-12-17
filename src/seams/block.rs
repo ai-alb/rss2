@@ -4,6 +4,7 @@
 use std::thread;
 
 use super::affine::{matrix, Affine};
+use super::simd::{add_cross, dots, four};
 use super::PX;
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
@@ -216,15 +217,44 @@ pub fn window(a: &Grey, b: &Block, r: i64, s: usize) -> Vec<f64> {
     let (ix, iy) = (px.floor(), py.floor());
     let (fx, fy) = (px - ix, py - iy);
     let mut out = vec![0.0; s * s];
+    let whole = a.d.len() >= a.w * a.h && a.w >= 4 && a.h >= 4;
     for j in 0..s {
-        for i in 0..s {
+        let one = |i: usize| {
             let lx = fx + i as f64 * inv.a + j as f64 * inv.c;
             let ly = fy + i as f64 * inv.b + j as f64 * inv.d;
             let (flx, fly) = (lx.floor(), ly.floor());
             let (wx, wy) = (cubic(lx - flx), cubic(ly - fly));
-            let x0 = ix as i64 + flx as i64 - 1;
-            let y0 = iy as i64 + fly as i64 - 1;
-            out[j * s + i] = a.taps(x0, y0, &wx, &wy);
+            a.taps(ix as i64 + flx as i64 - 1, iy as i64 + fly as i64 - 1, &wx, &wy)
+        };
+        let row = &mut out[j * s..(j + 1) * s];
+        let mut i = 0;
+        while i + 4 <= s {
+            let mut tap = [[0usize; 4]; 2];
+            let mut frac = [[0.0f64; 4]; 2];
+            let mut inside = whole;
+            for n in 0..4 {
+                let lx = fx + (i + n) as f64 * inv.a + j as f64 * inv.c;
+                let ly = fy + (i + n) as f64 * inv.b + j as f64 * inv.d;
+                let (flx, fly) = (lx.floor(), ly.floor());
+                (frac[0][n], frac[1][n]) = (lx - flx, ly - fly);
+                let x0 = ix as i64 + flx as i64 - 1;
+                let y0 = iy as i64 + fly as i64 - 1;
+                inside &= x0 >= 0 && y0 >= 0 && x0 + 3 < a.w as i64 && y0 + 3 < a.h as i64;
+                (tap[0][n], tap[1][n]) = (x0 as usize, y0 as usize);
+            }
+            if inside {
+                let at = std::array::from_fn(|n| tap[1][n] * a.w + tap[0][n]);
+                // SAFETY: all 4 x 4 taps of all four pixels lie inside the plane (checked above).
+                unsafe { four(&a.d, a.w, at, &frac, &mut row[i..i + 4]) };
+            } else {
+                for n in 0..4 {
+                    row[i + n] = one(i + n);
+                }
+            }
+            i += 4;
+        }
+        for i in i..s {
+            row[i] = one(i);
         }
     }
     out
@@ -253,7 +283,7 @@ fn vertex(a: f64, b: f64, c: f64) -> f64 {
 
 /// Lanes of the running sums below. The compiler only uses the vector unit on a float sum when the sum
 /// is already split like this (it may not reorder the additions itself).
-const LANES: usize = 8;
+pub(super) const LANES: usize = 8;
 
 /// Sum of a[i] * b[i].
 fn dot(a: &[f64], b: &[f64]) -> f64 {
@@ -285,51 +315,13 @@ fn add_own(a: &[f64], out: &mut [[f64; LANES]; 2]) {
     }
 }
 
-/// The sums (b, b b, a b) of two runs of equal length, added to `out`.
-fn add_cross(a: &[f64], b: &[f64], out: &mut [[f64; LANES]; 3]) {
-    let (ac, bc) = (a.chunks_exact(LANES), b.chunks_exact(LANES));
-    for (&u, &v) in ac.remainder().iter().zip(bc.remainder()) {
-        out[0][0] += v;
-        out[1][0] += v * v;
-        out[2][0] += u * v;
-    }
-    for (x, y) in ac.zip(bc) {
-        for i in 0..LANES {
-            let (u, v) = (x[i], y[i]);
-            out[0][i] += v;
-            out[1][i] += v * v;
-            out[2][i] += u * v;
-        }
-    }
-}
-
 /// Every second pixel of a `side` wide square, starting at (x, y), packed row by row.
 fn every_second(d: &[f64], side: usize, x: usize, y: usize) -> Vec<f64> {
     (y..side).step_by(2).flat_map(|j| d[j * side + x..(j + 1) * side].iter().step_by(2).copied()).collect()
 }
 
 /// Lanes of one `f32` running sum in the quick pass: one vector register.
-const WIDE: usize = 8;
-
-/// Sum of block times image in `f32`, for `N` image starting places at once (the block is loaded once
-/// for all of them). `half` (a multiple of `WIDE`) is the row length, `across` the image's row step.
-fn dots<const N: usize>(block: &[f32], half: usize, across: usize, images: [&[f32]; N]) -> [f32; N] {
-    let mut acc = [[0.0f32; WIDE]; N];
-    for (j, row) in block.chunks_exact(half).enumerate() {
-        let at = j * across;
-        let rows: [&[f32]; N] = std::array::from_fn(|n| &images[n][at..at + half]);
-        for (c, t) in row.chunks_exact(WIDE).enumerate() {
-            let Ok(t) = <&[f32; WIDE]>::try_from(t) else { continue };
-            for (lane, image) in acc.iter_mut().zip(&rows) {
-                let Ok(v) = <&[f32; WIDE]>::try_from(&image[c * WIDE..(c + 1) * WIDE]) else { continue };
-                for i in 0..WIDE {
-                    lane[i] += t[i] * v[i];
-                }
-            }
-        }
-    }
-    acc.map(|lane| lane.iter().sum())
-}
+pub(super) const WIDE: usize = 8;
 
 pub struct Match {
     pub dx: f64,

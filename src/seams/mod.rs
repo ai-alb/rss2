@@ -9,6 +9,7 @@ pub mod gpu;
 mod measure;
 mod reshape;
 mod rigid;
+mod simd;
 mod warp;
 mod warp_gpu;
 
