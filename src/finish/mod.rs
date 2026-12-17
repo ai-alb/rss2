@@ -17,7 +17,8 @@ use crate::model::piece::{Bounds, Piece};
 const LONG: f64 = 1600.0;
 /// A tilt below this stays: turning would resample every scan for nothing visible.
 const STRAIGHT: f64 = 0.08;
-/// Narrowest border that "Even borders" makes, as a share of the long side of the writing.
+/// Border that "Even borders" aims for at least, as a share of the long side of the writing, where the
+/// paper reaches that far.
 const LEAST_BORDER: f64 = 0.025;
 
 /// The visible pieces as one small grey picture.
@@ -152,24 +153,26 @@ pub fn turn(pieces: &mut [Piece], degrees: f64) {
     }
 }
 
-/// Canvas margins that leave the same border on all four sides of the writing, and that border in
-/// sheet pixels. The border is the narrowest paper margin there is now (paper ends at a scan's edge line
-/// where one is found), so only blank paper and bed are cut; it
-/// is never below `LEAST_BORDER`, the canvas grows with white where the paper is shorter.
-pub fn even_borders(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<(Frame, i32), &'static str> {
+/// Canvas margins round the writing, and the border made on each side (left, top, right, bottom) in
+/// sheet pixels. All sides aim for one width: the narrowest paper margin there is now, at least
+/// `LEAST_BORDER`. No side goes past its paper (which ends at a scan's edge line where one is found),
+/// so no edge line, bed or added white gets in; a side with less paper gets the narrower border.
+pub fn even_borders(pieces: &[Piece], images: &HashMap<u32, Arc<Scan>>) -> Result<(Frame, [i32; 4]), &'static str> {
     let p = picture(pieces, images, true).ok_or("there is nothing to measure")?;
     let found = content::find(&p.luma, &p.cover, &p.cut, p.w, p.h).ok_or("no writing found to measure the borders from")?;
     let [l, t, r, b] = found.area.map(|v| v as f64 / p.k);
-    let narrowest = found.paper.iter().copied().min().unwrap_or(0) as f64 / p.k;
-    let border = narrowest.max((r - l).max(b - t) * LEAST_BORDER).round();
+    let paper = found.paper.map(|v| v as f64 / p.k);
+    let narrowest = paper.iter().copied().fold(f64::INFINITY, f64::min);
+    let aim = narrowest.max((r - l).max(b - t) * LEAST_BORDER);
+    let border = paper.map(|v| v.min(aim).floor());
     let px = |v: f64| v.round() as i32;
     let frame = Frame {
-        l: px(border - l),
-        t: px(border - t),
-        r: px(r + border - p.bounds.w()),
-        b: px(b + border - p.bounds.h()),
+        l: px(border[0] - l),
+        t: px(border[1] - t),
+        r: px(r + border[2] - p.bounds.w()),
+        b: px(b + border[3] - p.bounds.h()),
     };
-    Ok((frame, border as i32))
+    Ok((frame, border.map(|v| v as i32)))
 }
 
 /// How a turn is told to the user.

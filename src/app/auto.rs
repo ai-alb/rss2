@@ -109,19 +109,24 @@ impl App {
         }
     }
 
-    /// "Even borders": canvas margins that leave one border width round the writing (design D22).
+    /// "Even borders": canvas margins that leave even borders round the writing, inside the paper (D22, D24).
     pub(super) fn even_borders(&mut self) {
         if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
             return;
         }
         match finish::even_borders(&self.sheet.pieces, &self.sheet.images) {
-            Ok((frame, border)) => {
+            Ok((frame, [l, t, r, b])) => {
                 if frame != self.sheet.frame {
                     self.sheet.remember("even borders");
                     self.sheet.frame = frame;
                 }
                 self.canvas.fit_wanted = true;
-                self.say(format!("Borders set to {border} px on all sides."), Tone::Ok);
+                let text = if l == t && t == r && r == b {
+                    format!("Borders set to {l} px on all sides.")
+                } else {
+                    format!("Borders set to left {l}, top {t}, right {r}, bottom {b} px: the paper ends there.")
+                };
+                self.say(text, Tone::Ok);
             }
             Err(why) => self.say(format!("Borders not evened: {why}."), Tone::Bad),
         }

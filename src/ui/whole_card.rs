@@ -17,7 +17,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look, angle: &mut f64, 
         *action = Some(Action::FrameMode);
     }
     let even = columns(ui, 1);
-    if button(ui, even[0], None, "Even borders", false, "Give the stitched image the same border on all four sides of the writing. Only blank paper is cut.") {
+    if button(ui, even[0], None, "Even borders", false, "Crop to even borders round the writing, inside the scan edge lines. A side with less paper gets a narrower border.") {
         *action = Some(Action::EvenBorders);
     }
     let steps = columns(ui, 2);
