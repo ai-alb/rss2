@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::orient::orient;
 use crate::io::decode::Scan;
+use crate::io::thumb::Thumb;
 use crate::model::piece::{Bounds, Piece};
 
 /// Long side of the assembled picture in pixels.
@@ -30,35 +31,24 @@ struct Sheetlet {
     luma: Vec<u8>,
 }
 
-/// The cropped part of a piece in grey, averaged down to about its size in the assembled picture.
-fn small(p: &Piece, scan: &Scan, k: f64) -> (usize, usize, Vec<u8>) {
-    let pic = &scan.preview;
-    let (sw, sh) = (pic.w as usize, pic.h as usize);
-    let (kx, ky) = (sw as f64 / f64::from(p.w.max(1)), sh as f64 / f64::from(p.h.max(1)));
-    let (cw, ch) = p.cropped();
-    let (left, top) = (f64::from(p.crop.l) * kx, f64::from(p.crop.t) * ky);
-    let (rw, rh) = (f64::from(cw) * kx, f64::from(ch) * ky);
-    let (tw, th) = (((f64::from(cw) * k).round() as usize).max(1), ((f64::from(ch) * k).round() as usize).max(1));
-    let mut out = vec![255u8; tw * th];
-    if sw == 0 || sh == 0 || pic.rgba.len() < sw * sh * 4 {
-        return (tw, th, out);
-    }
-    for ty in 0..th {
-        let y0 = ((top + ty as f64 * rh / th as f64) as usize).min(sh - 1);
-        let y1 = ((top + (ty + 1) as f64 * rh / th as f64) as usize).clamp(y0 + 1, sh);
-        for tx in 0..tw {
-            let x0 = ((left + tx as f64 * rw / tw as f64) as usize).min(sw - 1);
-            let x1 = ((left + (tx + 1) as f64 * rw / tw as f64) as usize).clamp(x0 + 1, sw);
-            let mut sum = 0u64;
-            for y in y0..y1 {
-                for q in pic.rgba[(y * sw + x0) * 4..(y * sw + x1) * 4].chunks_exact(4) {
-                    sum += u64::from((u32::from(q[0]) * 77 + u32::from(q[1]) * 150 + u32::from(q[2]) * 29) >> 8);
-                }
-            }
-            out[ty * tw + tx] = (sum / ((y1 - y0) * (x1 - x0)) as u64) as u8;
-        }
-    }
-    (tw, th, out)
+/// Grey of the scan's preview at (`x`, `y`) in preview pixels, blended from the four pixels around
+/// it, inside `area` (left, top, right, bottom) only. This is how the html's canvas draws a piece into
+/// the assembled picture: averaging the whole footprint instead greys out small type and changes the
+/// heading cue.
+fn sample(pic: &Thumb, x: f64, y: f64, area: [usize; 4]) -> u8 {
+    let [left, top, right, bottom] = area;
+    let x = (x - 0.5).clamp(left as f64, right as f64);
+    let y = (y - 0.5).clamp(top as f64, bottom as f64);
+    let (x0, y0) = (x as usize, y as usize);
+    let (x1, y1) = ((x0 + 1).min(right), (y0 + 1).min(bottom));
+    let (tx, ty) = (x - x0 as f64, y - y0 as f64);
+    let at = |x: usize, y: usize, c: usize| f64::from(pic.rgba[(y * pic.w as usize + x) * 4 + c]);
+    let mix = |c: usize| {
+        let upper = at(x0, y0, c) * (1.0 - tx) + at(x1, y0, c) * tx;
+        let lower = at(x0, y1, c) * (1.0 - tx) + at(x1, y1, c) * tx;
+        (upper * (1.0 - ty) + lower * ty).round() as u32
+    };
+    ((mix(0) * 77 + mix(1) * 150 + mix(2) * 29) >> 8) as u8
 }
 
 /// The listed pieces drawn at their places on white, later ones on top. `None` for fewer than two.
@@ -75,8 +65,18 @@ fn assemble(pieces: &[Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) 
         let Some(scan) = images.get(&p.id) else {
             continue;
         };
-        let (tw, th, grey) = small(p, scan, k);
+        let pic = &scan.preview;
+        let (sw, sh) = (pic.w as usize, pic.h as usize);
+        if sw == 0 || sh == 0 || pic.rgba.len() < sw * sh * 4 {
+            continue;
+        }
+        // the cropped part in preview pixels
+        let (kx, ky) = (sw as f64 / f64::from(p.w.max(1)), sh as f64 / f64::from(p.h.max(1)));
         let (cw, ch) = p.cropped();
+        let (left, top) = (f64::from(p.crop.l) * kx, f64::from(p.crop.t) * ky);
+        let (rw, rh) = (f64::from(cw) * kx, f64::from(ch) * ky);
+        let (x0, y0) = ((left as usize).min(sw - 1), (top as usize).min(sh - 1));
+        let inside = [x0, y0, (((left + rw).ceil() as usize).max(x0 + 1) - 1).min(sw - 1), (((top + rh).ceil() as usize).max(y0 + 1) - 1).min(sh - 1)];
         let (cw, ch) = (f64::from(cw), f64::from(ch));
         let (sin, cos) = p.rot.to_radians().sin_cos();
         let Some(area) = bounds(pieces, &[i]) else {
@@ -90,8 +90,7 @@ fn assemble(pieces: &[Piece], list: &[usize], images: &HashMap<u32, Arc<Scan>>) 
                 if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
                     continue;
                 }
-                let (tx, ty) = (((u * tw as f64) as usize).min(tw - 1), ((v * th as f64) as usize).min(th - 1));
-                luma[oy * w + ox] = grey[ty * tw + tx];
+                luma[oy * w + ox] = sample(pic, left + u * rw, top + v * rh, inside);
             }
         }
     }

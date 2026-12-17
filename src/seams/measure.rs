@@ -67,22 +67,15 @@ fn measure_inner(
 ) -> Result<Seam, Stop> {
     let blocks = block::blocks(b, anchors, t);
     let (Some(sb), Some(sa)) = (scans.get(&b.id), anchors.iter().map(|a| scans.get(&a.id).cloned()).collect::<Option<Vec<_>>>()) else {
-        return Ok(summary(Vec::new()));
+        return summary(Vec::new(), cancel);
     };
     let r = if reach > 0 && reach < PX.r { reach.max(6) } else { PX.r };
     let (tt, rr) = (t as usize, r as usize);
     let s = tt + 2 * rr;
     // blocks with something to match: grey variance above 100, then thinned evenly. Only the variance is
     // kept here; the templates are made for the picked blocks.
-    let mut textured: Vec<Block> = Vec::new();
-    for blk in blocks {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Stop);
-        }
-        if block::variance(sb, blk.x, blk.y, tt) > 100.0 {
-            textured.push(blk);
-        }
-    }
+    let busy = on_threads(blocks.len(), cancel, |i| block::variance(sb, blocks[i].x, blocks[i].y, tt) > 100.0)?;
+    let textured: Vec<Block> = blocks.into_iter().zip(busy).filter_map(|(blk, busy)| busy.then_some(blk)).collect();
     let keep = (textured.len() as f64 / PX.max_blocks as f64).max(1.0);
     let mut picked: Vec<Block> = Vec::new();
     let mut n = 0.0;
@@ -105,7 +98,7 @@ fn measure_inner(
                 let hits: Vec<Hit> = found.into_iter().enumerate().filter_map(|(i, m)| m.map(|m| hit(i, m))).collect();
                 // html: no check point at all in a seam with many candidates is looked at again on the processor
                 if !hits.is_empty() || picked.len() < 12 {
-                    return Ok(summary(hits));
+                    return summary(hits, cancel);
                 }
             }
             Err(Failure::Cancelled) => return Err(Stop),
@@ -116,7 +109,7 @@ fn measure_inner(
         let (tpl, win) = pair(i);
         block::match_block(&tpl, &win, tt, rr).map(|m| hit(i, m))
     })?;
-    Ok(summary(found.into_iter().flatten().collect()))
+    summary(found.into_iter().flatten().collect(), cancel)
 }
 
 enum Failure {
@@ -190,27 +183,26 @@ fn on_threads<T: Send>(count: usize, cancel: &AtomicBool, work: impl Fn(usize) -
 }
 
 /// Drops blocks that disagree with their neighbours (repeated letters, creases), then the statistics.
-fn summary(out: Vec<Hit>) -> Seam {
+fn summary(out: Vec<Hit>, cancel: &AtomicBool) -> Result<Seam, Stop> {
     const K: usize = 16;
-    let mut good = Vec::new();
-    for (i, m) in out.iter().enumerate() {
+    // each block sorts all the others: on all cores
+    let agrees = on_threads(out.len(), cancel, |i| {
+        let m = &out[i];
         // the 16 nearest other blocks, ties to the earlier one
         let mut near: Vec<(f64, usize)> =
             out.iter().enumerate().filter(|&(j, _)| j != i).map(|(j, o)| ((o.x - m.x).hypot(o.y - m.y), j)).collect();
         near.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)));
         let c = near.len().min(K);
         if c < 3 {
-            good.push(*m);
-            continue;
+            return true;
         }
         let ox: Vec<f64> = near[..c].iter().map(|&(_, j)| out[j].dx).collect();
         let oy: Vec<f64> = near[..c].iter().map(|&(_, j)| out[j].dy).collect();
-        if (m.dx - median(&ox)).hypot(m.dy - median(&oy)) < 2.5 {
-            good.push(*m);
-        }
-    }
+        (m.dx - median(&ox)).hypot(m.dy - median(&oy)) < 2.5
+    })?;
+    let good: Vec<Hit> = out.iter().zip(agrees).filter_map(|(m, agrees)| agrees.then_some(*m)).collect();
     let mut e: Vec<f64> = good.iter().map(|m| m.dx.hypot(m.dy)).collect();
     e.sort_by(f64::total_cmp);
     let (med, p90) = if e.is_empty() { (0.0, 0.0) } else { (e[e.len() >> 1], e[(e.len() as f64 * 0.9) as usize]) };
-    Seam { n: good.len(), m: good, med, p90 }
+    Ok(Seam { n: good.len(), m: good, med, p90 })
 }
