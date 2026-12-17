@@ -215,7 +215,7 @@ pub fn run(
 
     let secs = |d: std::time::Duration| d.as_secs_f64();
     crate::diag::note(format!(
-        "Auto-Fix detail: analyse {:.1} s, match {:.1} s, crops {:.1} s, place + group turn {:.1} s",
+        "Auto-Fix detail: analyse {:.2} s, match {:.2} s, crops {:.2} s, place + group turn {:.2} s",
         secs(analysed),
         secs(solved - analysed),
         secs(planned_at - solved),

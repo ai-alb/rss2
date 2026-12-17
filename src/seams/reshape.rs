@@ -73,6 +73,10 @@ fn trials(
     let windows = Windows::default();
     // how much of the worst offset the previous round removed, and with which strength
     let (mut last_ratio, mut last_g) = (0.0f64, 1.0f64);
+    // a plane made by `grey_spans` that nothing reads any more, for the next trial; and whether the
+    // accepted plane is such a plane (the first one is the whole scan's grey: never reused)
+    let mut spare: Option<Vec<f32>> = None;
+    let mut accepted_is_trial = false;
     for k in 0..6 {
         if now.p90 <= PX.warp_above {
             break;
@@ -91,13 +95,13 @@ fn trials(
         // stronger step first (rounds 2 and later), the normal one if that does not measure better
         let (two, one) = ([g1, 1.0], [1.0]);
         let strengths: &[f64] = if k > 0 { &two[..] } else { &one[..] };
-        let accepted_grey = greys.get(&job.b.id).cloned();
+        let mut accepted_grey = greys.get(&job.b.id).cloned();
         let mut accepted = None;
         for &gam in strengths {
             let step = if gam == 1.0 { f0.clone() } else { f0.scaled(gam) };
             let trial = field::compose((*total).as_ref(), step);
             let began = std::time::Instant::now();
-            let grey = warp::grey_spans(job.base, &trial, &spans, job.cancel)?;
+            let grey = warp::grey_spans(job.base, &trial, &spans, spare.take(), job.cancel)?;
             greys.insert(job.b.id, Arc::new(grey));
             crate::diag::add(crate::diag::Slot::Redraw, began.elapsed());
             let next = match measure::measure(job.b, job.head, greys, job.size, *reach, job.card, Some(&windows), job.cancel) {
@@ -111,9 +115,17 @@ fn trials(
                 accepted = Some((trial, next, gam));
                 break;
             }
-            restore(greys, job.b.id, &accepted_grey);
+            // the rejected trial's plane is free again
+            spare = restore(greys, job.b.id, &accepted_grey).and_then(|old| Arc::try_unwrap(old).ok()).map(Grey::into_plane);
         }
         let Some((trial, next, used)) = accepted else { break };
+        // the plane accepted before is free now, if a trial made it
+        if accepted_is_trial {
+            if let Some(old) = accepted_grey.take().and_then(|old| Arc::try_unwrap(old).ok()) {
+                spare = Some(old.into_plane());
+            }
+        }
+        accepted_is_trial = true;
         let gain = now.p90 - next.p90;
         last_ratio = next.p90 / now.p90;
         last_g = used;
@@ -127,10 +139,9 @@ fn trials(
     Ok(())
 }
 
-fn restore(greys: &mut HashMap<u32, Arc<Grey>>, id: u32, grey: &Option<Arc<Grey>>) {
-    if let Some(g) = grey {
-        greys.insert(id, Arc::clone(g));
-    }
+/// Puts the accepted plane back; returns the plane it replaces.
+fn restore(greys: &mut HashMap<u32, Arc<Grey>>, id: u32, grey: &Option<Arc<Grey>>) -> Option<Arc<Grey>> {
+    grey.as_ref().and_then(|g| greys.insert(id, Arc::clone(g)))
 }
 
 /// The reshaped scan: new pixels, the thumbnail kept (html: invisible at 140 px), preview made again.

@@ -128,7 +128,7 @@ impl Aligner {
                     (0, _) => "CPU",
                     _ => "GPU + CPU",
                 };
-                parts.push(format!("Search: {:.1} s, {who}", time.as_secs_f64()));
+                parts.push(format!("Search: {:.2} s, {who}", time.as_secs_f64()));
             }
             if !run.seam_time.is_zero() {
                 let (batches, failed) = match run.seams {
@@ -140,7 +140,7 @@ impl Aligner {
                     (_, None) => "GPU",
                     _ => "GPU + CPU",
                 };
-                parts.push(format!("Seams: {:.1} s, {who}", run.seam_time.as_secs_f64()));
+                parts.push(format!("Seams: {:.2} s, {who}", run.seam_time.as_secs_f64()));
                 gpu_error = gpu_error.or(failed);
             }
             parts.extend(crate::diag::take());
@@ -265,7 +265,7 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     if visible.len() > 1 {
         visible = all(run, visible, &done.matched, true, send)?;
     }
-    crate::diag::note(format!("Time: Auto-Fix {:.1} s, align + seams {:.1} s", arranged.as_secs_f64(), aligning.elapsed().as_secs_f64()));
+    crate::diag::note(format!("Time: Auto-Fix {:.2} s, align + seams {:.2} s", arranged.as_secs_f64(), aligning.elapsed().as_secs_f64()));
     // html 4566-4567: the crops that waited, then the upside-down check of the finished sheet
     for (id, cut) in done.later {
         if let Some(p) = visible.iter_mut().find(|p| p.id == id) {
@@ -372,7 +372,7 @@ fn joint(run: &mut Run, done: &mut [Piece], send: &dyn Fn(Event), global: bool) 
     (run.say)(text.to_string());
     let began = Instant::now();
     let solved = solve(run, done, levels);
-    crate::diag::note(format!("{text}: {:.1} s", began.elapsed().as_secs_f64()));
+    crate::diag::note(format!("{text}: {:.2} s", began.elapsed().as_secs_f64()));
     match solved {
         Ok(Some(poses)) => {
             for (p, pose) in done.iter_mut().zip(poses).skip(1) {

@@ -54,10 +54,15 @@ pub fn warp(s: &Scan, f: &Field, card: Option<&Matcher>, cancel: &AtomicBool) ->
 }
 
 /// The grey plane of the bent scan, for the pixels in `spans` only (one `x0..x1` per row), 0 elsewhere:
-/// for trial rounds, which only read the blocks of the seam. Made on the processor.
-pub fn grey_spans(s: &Scan, f: &Field, spans: &[(usize, usize)], cancel: &AtomicBool) -> Result<Grey, Stop> {
+/// for trial rounds, which only read the blocks of the seam. Made on the processor. `spare`: the plane of
+/// an earlier trial with the same `spans`: every pixel of a span is written again and no other pixel is
+/// ever written, so it is as good as a new zeroed plane and saves the fresh memory pages.
+pub fn grey_spans(s: &Scan, f: &Field, spans: &[(usize, usize)], spare: Option<Vec<f32>>, cancel: &AtomicBool) -> Result<Grey, Stop> {
     let (w, h, ch) = (s.w as usize, s.h as usize, usize::from(s.channels));
-    let mut out = vec![0.0f32; w * h];
+    let mut out = match spare {
+        Some(old) if old.len() == w * h => old,
+        _ => vec![0.0f32; w * h],
+    };
     if w == 0 || h == 0 || ch == 0 || s.data.len() < w * h * ch {
         return Ok(Grey::plane(w, h, out));
     }

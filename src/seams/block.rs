@@ -111,6 +111,11 @@ impl Grey {
         Grey { w, h, d }
     }
 
+    /// The values of the plane, to be written over for the next trial of a reshape.
+    pub fn into_plane(self) -> Vec<f32> {
+        self.d
+    }
+
     /// Whether the `tw` x `th` block at (x, y) lies inside the plane, so that its rows can be read as
     /// they are (no edge clamping).
     fn holds(&self, x: i64, y: i64, tw: i64, th: i64) -> bool {

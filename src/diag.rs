@@ -75,7 +75,7 @@ pub fn take() -> Vec<String> {
     let calls = CALLS.load(Relaxed);
     if calls > 0 {
         lines.push(format!(
-            "Seam detail: {calls} measures {:.1} s (windows {:.1} s, card {:.1} s), reshape rounds {:.1} s (redraw {:.1} s)",
+            "Seam detail: {calls} measures {:.2} s (windows {:.2} s, card {:.2} s), reshape rounds {:.2} s (redraw {:.2} s)",
             secs(Slot::Measure),
             secs(Slot::Windows),
             secs(Slot::Card),
