@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod crop;
+pub mod frame;
 pub mod grid;
 pub mod natsort;
 pub mod piece;

@@ -2,7 +2,7 @@
 
 use eframe::egui::{
     self, pos2, vec2, Color32, CursorIcon, Event, EventFilter, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Response,
-    Sense, Shape, Stroke,
+    Sense, Shape, Stroke, StrokeKind,
 };
 use eframe::egui_wgpu;
 
@@ -85,7 +85,7 @@ impl Canvas {
 
     /// Shows all visible pieces in the stage.
     pub fn fit(&mut self, sheet: &Sheet, stage: Rect, ppp: f64) {
-        if let Some(b) = sheet.bounds() {
+        if let Some(b) = sheet.shown() {
             self.view.fit(&b, f64::from(stage.width()), f64::from(stage.height()), ppp);
         }
     }
@@ -318,11 +318,19 @@ impl Canvas {
         };
         let multiply = self.mode == Mode::SeeThrough;
         if multiply {
-            // the white sheet under the multiplied pieces
-            if let Some(b) = sheet.bounds() {
+            // the white sheet under the multiplied pieces: the pieces and the canvas together
+            if let Some(b) = sheet.shown() {
                 let white = Rect::from_two_pos(at(b.min_x, b.min_y), at(b.max_x, b.max_y)).intersect(stage);
                 if white.is_positive() {
                     painter.rect_filled(white, 0.0, Color32::WHITE);
+                }
+            }
+        } else if !sheet.frame.is_empty() {
+            // the canvas is white wherever no piece lies (design D16)
+            if let Some(b) = sheet.canvas() {
+                let paper = Rect::from_two_pos(at(b.min_x, b.min_y), at(b.max_x, b.max_y)).intersect(stage);
+                if paper.is_positive() {
+                    painter.rect_filled(paper, 0.0, Color32::WHITE);
                 }
             }
         }
@@ -366,6 +374,13 @@ impl Canvas {
             if let Some((texture, [x, y, w, h])) = self.fin.ready() {
                 let rect = Rect::from_two_pos(at(x, y), at(x + w, y + h));
                 painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        }
+        // the edge of the output canvas, once a margin is set
+        if !sheet.frame.is_empty() {
+            if let Some(b) = sheet.canvas() {
+                let edge = Rect::from_two_pos(at(b.min_x, b.min_y), at(b.max_x, b.max_y));
+                painter.rect_stroke(edge, 0.0, Stroke::new(1.5, theme::ACCENT_TEXT), StrokeKind::Outside);
             }
         }
         if let Some(p) = cropped {

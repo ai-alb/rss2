@@ -50,7 +50,7 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
 fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
     let digits = if canvas.view.pixels(ppp) < 0.1 { 1 } else { 0 };
     let mut text = format!("zoom {:.digits$} %", canvas.view.percent(ppp));
-    if let Some(b) = sheet.bounds() {
+    if let Some(b) = sheet.canvas() {
         text.push_str(&format!(" \u{b7} canvas {} \u{d7} {} px", b.w().ceil(), b.h().ceil()));
     }
     if canvas.mode == Mode::Final {

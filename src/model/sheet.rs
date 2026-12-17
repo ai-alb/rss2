@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::crop::Side;
+use super::frame::Frame;
 use super::grid::{self, MAX_SCANS};
 use super::piece::{Bounds, Crop, Piece};
 use super::undo::History;
@@ -21,6 +22,7 @@ struct Snapshot {
     cols: usize,
     sel: Option<u32>,
     turned: bool,
+    frame: Frame,
 }
 
 pub struct Sheet {
@@ -35,6 +37,8 @@ pub struct Sheet {
     pub sel: Option<u32>,
     /// The whole layout was turned 180 degrees.
     pub turned: bool,
+    /// Margins that grow or cut the output canvas (`model/frame.rs`).
+    pub frame: Frame,
     /// Seconds the last Auto-Fix & Align took (html `alignSecs`); not part of undo.
     pub align_secs: Option<f64>,
     next_id: u32,
@@ -55,6 +59,7 @@ impl Sheet {
             overlap: 10.0,
             sel: None,
             turned: false,
+            frame: Frame::default(),
             align_secs: None,
             next_id: 1,
             history: History::new(),
@@ -377,6 +382,7 @@ impl Sheet {
             cols: self.cols,
             sel: self.sel,
             turned: self.turned,
+            frame: self.frame,
         }
     }
 
@@ -387,6 +393,7 @@ impl Sheet {
         self.cols = s.cols;
         self.sel = s.sel;
         self.turned = s.turned;
+        self.frame = s.frame;
     }
 
     /// Removes every scan and the undo steps (this cannot be undone). The rough overlap stays.
@@ -395,6 +402,7 @@ impl Sheet {
         self.images.clear();
         self.sel = None;
         self.turned = false;
+        self.frame = Frame::default();
         self.rows = 1;
         self.cols = 2;
         self.history.clear();

@@ -12,3 +12,4 @@ pub mod stage;
 pub mod theme;
 pub mod toolbar;
 pub mod wheel;
+pub mod whole_card;

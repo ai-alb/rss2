@@ -73,7 +73,7 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings) {
 /// The fixed foot of the sidebar (html `#sideFoot` 334-339): size line, Download, Download as PDF.
 pub fn footer(ui: &mut egui::Ui, s: &Settings, sheet: &Sheet, busy: bool, action: &mut Option<Action>) {
     let weak = sheet.pieces.iter().any(|p| p.visible && p.warn);
-    let (info, bad) = match sheet.bounds() {
+    let (info, bad) = match sheet.canvas() {
         Some(b) => {
             let plan = Plan::new(b, s.scale);
             (plan.info(s.dpi, weak), plan.too_large())

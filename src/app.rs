@@ -241,7 +241,7 @@ impl App {
         if self.exporter.busy() {
             return;
         }
-        let Some(bounds) = self.sheet.bounds() else {
+        let Some(bounds) = self.sheet.canvas() else {
             self.say("Load at least one scan.", Tone::Plain);
             return;
         };
@@ -385,6 +385,7 @@ impl App {
                 }
             }
             Action::Piece(action) => self.act_piece(action),
+            Action::TurnAll(degrees) => self.turn_all(degrees),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::AddMany => self.start(ctx, None, None),

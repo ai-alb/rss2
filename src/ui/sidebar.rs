@@ -4,7 +4,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText
 
 use super::gridmap::{Click, GridMap};
 use super::piece::{self, PieceAction};
-use super::{align_card, export_card, glyph, theme};
+use super::{align_card, export_card, glyph, theme, whole_card};
 use crate::align::Params;
 use crate::export::plan::Settings;
 use crate::model::sheet::Sheet;
@@ -70,10 +70,12 @@ pub enum Action {
     CancelAlign,
     /// Turn and place every visible piece, then align them.
     AutoAll,
+    /// Turn the whole image by this many degrees, clockwise.
+    TurnAll(f64),
 }
 
 pub struct Sidebar {
-    cards: [Card; 3],
+    cards: [Card; 4],
     /// The Selected piece card, shown only while a piece is selected.
     piece: Card,
     had_piece: bool,
@@ -82,6 +84,8 @@ pub struct Sidebar {
     pub export: Settings,
     /// The Align card's settings.
     pub align: Params,
+    /// The angle of the Whole image card's turn buttons, degrees.
+    turn_deg: f64,
 }
 
 impl Sidebar {
@@ -91,6 +95,7 @@ impl Sidebar {
             cards: [
                 card("Scans", glyph::Glyph::Layers),
                 card("Align", glyph::Glyph::Target),
+                card("Whole image", glyph::Glyph::Fit),
                 card("Export", glyph::Glyph::Download),
             ],
             piece: card("Selected piece", glyph::Glyph::Move),
@@ -98,6 +103,7 @@ impl Sidebar {
             map: GridMap::new(),
             export: Settings::new(),
             align: Params::default(),
+            turn_deg: 0.5,
         }
     }
 
@@ -142,6 +148,8 @@ impl Sidebar {
                             scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
                             align_card::body(ui, &mut self.align, sheet, look.aligning, look.searched, &mut action);
+                        } else if i == 2 {
+                            whole_card::body(ui, sheet, &mut self.turn_deg, &mut action);
                         } else {
                             export_card::body(ui, &mut self.export);
                         }

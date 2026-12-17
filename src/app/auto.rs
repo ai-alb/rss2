@@ -68,8 +68,26 @@ impl App {
         self.sheet.remember("turn layout 180\u{b0}");
         flip::turn_around(&mut self.sheet.pieces);
         self.sheet.turned = !self.sheet.turned;
+        // the margins of the canvas turn with the picture
+        self.sheet.frame = self.sheet.frame.quarter(2);
         self.canvas.fit_wanted = true;
         self.say("Layout turned 180\u{b0}.", Tone::Ok);
+    }
+
+    /// "Turn the whole image": every visible piece about the middle of the layout (design D18).
+    pub(super) fn turn_all(&mut self, degrees: f64) {
+        if self.aligner.busy() || self.loader.busy() || self.canvas.dragging() {
+            return;
+        }
+        if !self.sheet.turn_all(degrees) {
+            return;
+        }
+        // a quarter turn swaps width and height
+        self.canvas.fit_wanted |= degrees.abs() >= 45.0;
+        let size = format!("{:.2}", degrees.abs());
+        let size = size.trim_end_matches('0').trim_end_matches('.');
+        let way = if degrees < 0.0 { "anticlockwise" } else { "clockwise" };
+        self.say(format!("Image turned {size}\u{b0} {way}."), Tone::Ok);
     }
 
     /// The last message of an Auto-Fix that was not cancelled.
