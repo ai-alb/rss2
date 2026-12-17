@@ -73,15 +73,35 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     });
 }
 
+/// Html `.st` (CSS 105-108, markup 278): a full-width box with a dot in the text colour and the text beside it.
+fn boxed(ui: &mut egui::Ui, text: &str, colour: egui::Color32) -> egui::Response {
+    egui::Frame::new()
+        .fill(theme::SURF2)
+        .stroke(egui::Stroke::new(1.0, theme::LINE))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 9.0;
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.0, colour);
+                ui.label(RichText::new(text).font(theme::semibold(12.32)).color(colour));
+            });
+        })
+        .response
+}
+
 /// Html `updateStatus`: the weakest match and what happened to the rotation.
 fn status(ui: &mut egui::Ui, sheet: &Sheet) {
     let visible = || sheet.pieces.iter().filter(|p| p.visible);
     if visible().count() < 2 {
         return;
     }
+    ui.spacing_mut().item_spacing.y = 6.0;
     if let Some(secs) = sheet.align_secs {
         let tip = "Total time of the last Auto-Fix & Align, from the click until the result was ready.";
-        ui.label(RichText::new(format!("Auto-Fix & Align took {secs:.1} s")).size(11.2).color(egui::Color32::from_rgb(0xf5, 0xc5, 0x18))).on_hover_text(tip);
+        boxed(ui, &format!("Auto-Fix & Align took {secs:.1} s"), egui::Color32::from_rgb(0xf5, 0xc5, 0x18)).on_hover_text(tip);
     }
     let lowest = visible().filter_map(|p| p.score).reduce(f64::min);
     let warn = visible().any(|p| p.warn);
@@ -90,7 +110,7 @@ fn status(ui: &mut egui::Ui, sheet: &Sheet) {
         Some(score) => (format!("Alignment {:.0} %", score * 100.0), theme::OK),
         None => ("Alignment: not run yet".to_string(), theme::MUTED),
     };
-    ui.label(RichText::new(text).size(11.2).color(colour));
+    boxed(ui, &text, colour);
     let rotated = visible().any(|p| {
         let turned = p.rot.rem_euclid(360.0);
         turned > 0.5 && turned < 359.5
@@ -100,5 +120,6 @@ fn status(ui: &mut egui::Ui, sheet: &Sheet) {
         (true, false) => ("Rotation corrected", theme::OK),
         (false, _) => ("Rotation: no change", theme::MUTED),
     };
-    ui.label(RichText::new(text).size(11.2).color(colour));
+    boxed(ui, text, colour);
+    ui.spacing_mut().item_spacing.y = 8.0;
 }
