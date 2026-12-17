@@ -66,14 +66,15 @@ pub fn find(luma: &[u8], cover: &[bool], w: usize, h: usize) -> Option<f64> {
         .map(|(k, _)| ((k % w) as f32 - cx, (k / w) as f32 - cy))
         .collect();
     let half = (cx.hypot(cy)).ceil() + 2.0;
-    let mut bins = vec![0u32; (half as usize * 2 + 3) * 2];
+    let len = (half as usize * 2 + 3) * 2;
+    // Every angle is scored on its own, on all cores. The scores are the same numbers as one after the
+    // other, and the picks below go through them in the same order, so the answer does not change.
+    let scores = |angles: &[f64]| crate::par::map(angles.len(), |k| score(&points, angles[k], &mut vec![0u32; len], half));
     let steps = (RANGE / COARSE).round() as i32;
-    let mut all = Vec::with_capacity(steps as usize * 2 + 1);
+    let coarse: Vec<f64> = (-steps..=steps).map(|i| f64::from(i) * COARSE).collect();
+    let mut all = scores(coarse.as_slice());
     let mut best = (0.0f64, f64::MIN);
-    for i in -steps..=steps {
-        let a = f64::from(i) * COARSE;
-        let v = score(&points, a, &mut bins, half);
-        all.push(v);
+    for (&a, &v) in coarse.iter().zip(&all) {
         if v > best.1 {
             best = (a, v);
         }
@@ -82,9 +83,8 @@ pub fn find(luma: &[u8], cover: &[bool], w: usize, h: usize) -> Option<f64> {
     let median = all[all.len() / 2];
     let centre = best.0;
     let steps = (COARSE * 1.5 / FINE).round() as i32;
-    for i in -steps..=steps {
-        let a = centre + f64::from(i) * FINE;
-        let v = score(&points, a, &mut bins, half);
+    let fine: Vec<f64> = (-steps..=steps).map(|i| centre + f64::from(i) * FINE).collect();
+    for (&a, &v) in fine.iter().zip(&scores(fine.as_slice())) {
         if v > best.1 {
             best = (a, v);
         }
