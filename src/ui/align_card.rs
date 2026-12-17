@@ -56,6 +56,8 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
     super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
     let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
     super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
+    let tip = "Auto-Fix & Align only: where two scans overlap and one is blurry at its edge (paper lifted off the glass), cut that edge off the blurry scan. Only where the other scan holds the same ground sharper, so nothing is lost, and the overlap stays wide enough for the seam. Undo takes it back.";
+    super::check::checkbox(ui, &mut params.trim, "Trim blurry overlap edges after aligning").on_hover_text(tip);
     status(ui, sheet);
     if !searched.is_empty() {
         ui.label(RichText::new(searched).size(11.2).color(theme::MUTED));
@@ -67,6 +69,10 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, doing: Option
         choose(ui, two[0], "align-range", &mut params.range, &RANGES);
         if let Some(v) = number_with(ui, two[1], params.max_tilt, 1, 0.1, Wheel::Step(0.5)) {
             params.max_tilt = v.clamp(0.0, 10.0);
+        }
+        let one = labelled(ui, &["Trim at most (%)"]);
+        if let Some(v) = number_with(ui, one[0], params.trim_max, 0, 1.0, Wheel::Step(1.0)) {
+            params.trim_max = v.clamp(1.0, 25.0);
         }
         let tip = "After adding scans, automatically arrange, rotate and align them.";
         super::check::checkbox(ui, &mut params.auto_load, "Arrange, rotate and align automatically after loading scans").on_hover_text(tip);

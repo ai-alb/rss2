@@ -1,7 +1,9 @@
-//! Straightening the stitched picture as a whole by its own lines (design D22). It looks at a small grey
-//! picture of the pieces as they lie and never touches a scan's pixels or crop. No html twin.
+//! Straightening the stitched picture as a whole by its own lines (design D22), and trimming the blurry
+//! edges of overlapping scans (`trim`, design D31). Both look at small grey pictures of the pieces as
+//! they lie. Straightening never touches a scan's pixels or crop. No html twin.
 
 mod tilt;
+pub mod trim;
 
 use std::collections::HashMap;
 use std::sync::Arc;

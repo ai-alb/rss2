@@ -41,7 +41,7 @@ pub enum Event {
     /// Auto-Fix has turned and placed the pieces.
     Arranged { pieces: Vec<Piece>, rows: usize, cols: usize, guess: bool },
     /// Auto-Fix has checked which way the aligned pieces are up. `turned`: the layout was upside down.
-    /// `notes`: what the straightening did.
+    /// `notes`: what the trimming and straightening did.
     Settled { pieces: Vec<Piece>, turned: bool, notes: Vec<String> },
     /// The seam fit has bent a scan: this is its new image. The old one stays in the undo step.
     Reshaped { id: u32, scan: Arc<Scan> },
@@ -281,10 +281,19 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     Ok(())
 }
 
-/// Straightens the aligned picture, if that is switched on. A seam fit may have bent scans by now: their
-/// first images are close enough to measure lines on.
+/// Trims the blurry overlap edges and straightens the aligned picture, as far as they are switched on.
+/// A seam fit may have bent scans by now: their first images are close enough to measure on. The trim
+/// comes first, so the straightening sees the sharper side of each overlap.
 fn finishing(run: &Run, pieces: &mut [Piece]) -> Vec<String> {
     let mut notes = Vec::new();
+    if run.params.trim && pieces.len() >= 2 {
+        (run.say)("Trimming blurry edges\u{2026}".to_string());
+        match finish::trim::plan(pieces, run.images, run.params.trim_max / 100.0) {
+            Ok(cuts) if !cuts.is_empty() => notes.push(finish::trim::apply(pieces, &cuts)),
+            Ok(_) => {}
+            Err(why) => notes.push(format!("Edges not trimmed: {why}.")),
+        }
+    }
     if run.params.straighten {
         (run.say)("Straightening\u{2026}".to_string());
         match finish::upright(pieces, run.images) {
