@@ -1,4 +1,4 @@
-//! Timings and checks of the last run, shown under the Align card. Measure first, then fix.
+//! Timings and checks of the last run, not shown. Measure first, then fix.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;

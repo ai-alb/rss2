@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use eframe::{egui, wgpu};
 
@@ -47,8 +47,8 @@ pub enum Event {
     Reshaped { id: u32, scan: Arc<Scan> },
     /// A piece could not be placed.
     Failed(String),
-    /// Time of the searches and seam fits, for the Align card. `gpu_error`: why the card was given up.
-    Searched { line: String, gpu_error: Option<String> },
+    /// The run is over and the graphics card was given up: `gpu_error` says why.
+    Searched { gpu_error: String },
     /// The run is over. `fit`: show the whole layout.
     Done { cancelled: bool, fit: bool },
 }
@@ -63,8 +63,6 @@ pub struct Aligner {
     pub card: Option<(wgpu::Device, wgpu::Queue)>,
     /// The card has failed: it is not used again until the next start.
     card_failed: bool,
-    /// "Search: 1.2 s, GPU" and "Seams: ..." of the last run.
-    pub searched: String,
 }
 
 impl Aligner {
@@ -91,7 +89,6 @@ impl Aligner {
         self.cancel.store(false, Ordering::Relaxed);
         let cancel = Arc::clone(&self.cancel);
         let ctx = ctx.clone();
-        self.searched.clear();
         let card = self.card.clone().filter(|_| params.gpu && !self.card_failed);
         thread::spawn(move || {
             let send = |event: Event| {
@@ -117,7 +114,6 @@ impl Aligner {
                 gpu,
                 searched,
                 seams: matcher,
-                seam_time: Duration::ZERO,
             };
             let fit = matches!(task, Task::All(_) | Task::Auto { align: true, .. });
             let result = match task {
@@ -126,33 +122,14 @@ impl Aligner {
                 Task::Auto { pieces, targets, grid, align } => auto(&mut run, pieces, &targets, grid, align, &send),
             };
             let cancelled = result.is_err();
-            let Searched { time, on_gpu, on_cpu, mut gpu_error } = run.searched;
-            let mut parts = Vec::new();
-            if on_gpu + on_cpu > 0 {
-                let who = match (on_gpu, on_cpu) {
-                    (_, 0) => "GPU",
-                    (0, _) => "CPU",
-                    _ => "GPU + CPU",
-                };
-                parts.push(format!("Search: {:.2} s, {who}", time.as_secs_f64()));
+            let mut gpu_error = run.searched.gpu_error;
+            if let Some(matcher) = run.seams {
+                gpu_error = gpu_error.or(matcher.failed.into_inner());
             }
-            if !run.seam_time.is_zero() {
-                let (batches, failed) = match run.seams {
-                    Some(m) => (m.batches.get(), m.failed.into_inner()),
-                    None => (0, None),
-                };
-                let who = match (batches, &failed) {
-                    (0, _) => "CPU",
-                    (_, None) => "GPU",
-                    _ => "GPU + CPU",
-                };
-                parts.push(format!("Seams: {:.2} s, {who}", run.seam_time.as_secs_f64()));
-                gpu_error = gpu_error.or(failed);
-            }
-            // the detail lines are not shown (user 2026-12-17); the timings stay in `diag` for later
+            // the timing lines are not shown (user 2026-12-17 and 2026-12-18); the timings stay in `diag` for later
             crate::diag::take();
-            if !parts.is_empty() || gpu_error.is_some() {
-                send(Event::Searched { line: parts.join("\n"), gpu_error });
+            if let Some(gpu_error) = gpu_error {
+                send(Event::Searched { gpu_error });
             }
             send(Event::Done { cancelled, fit: fit && !cancelled });
         });
@@ -167,12 +144,9 @@ impl Aligner {
         let mut finished = false;
         loop {
             match rx.try_recv() {
-                Ok(Event::Searched { line, gpu_error }) => {
-                    self.searched = line;
-                    if let Some(why) = gpu_error {
-                        self.card_failed = true;
-                        events.push(Event::Failed(format!("Graphics card stopped, the processor is used: {why}")));
-                    }
+                Ok(Event::Searched { gpu_error }) => {
+                    self.card_failed = true;
+                    events.push(Event::Failed(format!("Graphics card stopped, the processor is used: {gpu_error}")));
                 }
                 Ok(event) => {
                     finished |= matches!(event, Event::Done { .. });
@@ -241,13 +215,10 @@ fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) 
     Ok(())
 }
 
-/// Html `seamStage`, timed.
+/// Html `seamStage`.
 fn fit_seams(run: &mut Run, list: &mut [Piece], only: Option<usize>, send: &dyn Fn(Event)) -> Result<(), seams::Stop> {
-    let start = Instant::now();
     let emit = |id, scan| send(Event::Reshaped { id, scan });
-    let out = seams::stage(list, only, run.images, run.cancel, run.say, run.params.reshape, run.seams.as_ref(), &emit);
-    run.seam_time += start.elapsed();
-    out
+    seams::stage(list, only, run.images, run.cancel, run.say, run.params.reshape, run.seams.as_ref(), &emit)
 }
 
 /// Html `runAutoAll` (4554) and "Auto-Fix selected" (4549): arrange first, then align from there.

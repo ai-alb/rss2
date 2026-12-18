@@ -48,8 +48,6 @@ pub struct Look<'a> {
     pub drag: Option<egui::Pos2>,
     /// An alignment, Auto-Fix or export is running: nothing here takes input (html `#side.busy`).
     pub busy: bool,
-    /// Search time of the last alignment, empty before one.
-    pub searched: &'a str,
     /// The size estimate of the Export card.
     pub estimate: &'a export_card::EstimateView,
     /// The keyboard shortcuts, for the hints on the buttons.
@@ -171,7 +169,7 @@ impl Sidebar {
                         if i == 0 {
                             scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
-                            align_card::body(ui, &mut self.align, sheet, look.searched, look.keys, &mut action);
+                            align_card::body(ui, &mut self.align, sheet, look.keys, &mut action);
                         } else if i == 2 {
                             whole_card::body(ui, sheet, look, &mut self.turn_deg, &mut action);
                         } else {

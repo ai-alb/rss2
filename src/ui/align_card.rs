@@ -14,7 +14,7 @@ use crate::model::sheet::Sheet;
 /// Html `#range`.
 pub const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Normal (\u{b1}20 %)"), (0.35, "Wide (\u{b1}35 %)")];
 
-pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, searched: &str, keys: &KeyMap, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
     let row = columns(ui, 1);
     let tip = "Rotate every piece upright, align all pieces, then straighten the result.";
@@ -52,9 +52,6 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, searched: &st
     let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
     super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
     status(ui, sheet);
-    if !searched.is_empty() {
-        ui.label(RichText::new(searched).size(11.2).color(theme::MUTED));
-    }
 
     egui::CollapsingHeader::new("Advanced").id_salt("align advanced").default_open(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;

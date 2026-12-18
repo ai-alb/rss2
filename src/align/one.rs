@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use super::gpu::{self, Gpu};
 use super::gray::Cache;
@@ -30,16 +29,11 @@ pub struct Run<'a> {
     pub searched: Searched,
     /// The graphics card for the seam matching.
     pub seams: Option<seams::gpu::Matcher>,
-    /// Time spent fitting seams.
-    pub seam_time: Duration,
 }
 
-/// How long the searches of a run took and who did them.
+/// What the searches of a run say about the graphics card.
 #[derive(Default)]
 pub struct Searched {
-    pub time: Duration,
-    pub on_gpu: usize,
-    pub on_cpu: usize,
     /// Why the card was given up.
     pub gpu_error: Option<String>,
 }
@@ -163,14 +157,9 @@ impl Run<'_> {
 
     /// One search, on the card when it can, else on all processor cores.
     fn run_search(&mut self, window: &Window, grid: bool) -> Result<(Candidate, Option<search::Grid>), Fail> {
-        let start = Instant::now();
         if let Some(card) = &self.gpu {
             match search::run_gpu(window, grid, card, self.cancel) {
-                Ok(found) => {
-                    self.searched.time += start.elapsed();
-                    self.searched.on_gpu += 1;
-                    return Ok(found);
-                }
+                Ok(found) => return Ok(found),
                 Err(gpu::Stop::Cancelled) => return Err(Fail::Cancelled),
                 Err(gpu::Stop::TooBig) => {}
                 Err(gpu::Stop::Failed(why)) => {
@@ -179,11 +168,7 @@ impl Run<'_> {
                 }
             }
         }
-        let start = Instant::now();
-        let found = search::run(window, grid, self.cancel).ok_or(Fail::Cancelled)?;
-        self.searched.time += start.elapsed();
-        self.searched.on_cpu += 1;
-        Ok(found)
+        search::run(window, grid, self.cancel).ok_or(Fail::Cancelled)
     }
 
     /// Finds where `b` fits against `anchors`. `refine` skips the wide first pass and starts round

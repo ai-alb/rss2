@@ -423,7 +423,7 @@ impl eframe::App for App {
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let locked = self.aligner.busy() || self.exporter.busy();
         let estimate_view = self.estimate_view();
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, searched: &self.aligner.searched, estimate: &estimate_view, keys: &self.keys };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, estimate: &estimate_view, keys: &self.keys };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let working = self.working();
         let free = !self.confirming && working.is_none() && !capturing;
