@@ -95,10 +95,11 @@ pub const TIPS: &[(&str, &str)] = &[
 
 /// The `Buttons` card: bold lead and the rest. One line per group of controls, worded as their tooltips.
 pub const BUTTONS: &[(&str, &str)] = &[
+    ("Scans card:", "Add scans (or drop files). Rough overlap % sets the start positions. In the grid map click a piece to select it, or an empty cell to add a scan there. Reset layout moves every piece back to its grid start (rotation and crop kept). Remove all asks first."),
     ("Toolbar:", "display drop-down (Normal, See-through, Final look), Outlines (show or hide outlines and labels), Fit, zoom out and in, 100 % (one image pixel per screen pixel)."),
     ("Undo, Redo:", "in the sidebar, greyed out while there is nothing to undo or redo."),
-    ("Selected piece:", "90\u{b0} turns, Front or Back (where pieces overlap, the top piece wins), Visible, Reset crop, Apply crop to all pieces, Replace image (keeps its place), Remove."),
+    ("Selected piece:", "Row and Column move it to another cell. X, Y and Rotation set its place and angle. 90\u{b0} turns, Front or Back (where pieces overlap, the top piece wins), Visible, Reset crop, Apply crop to all pieces, Replace image (keeps its place), Remove."),
     ("Whole image:", "Narrower, Wider and Reset canvas change the margins. Left and Right turn by the angle, 90\u{b0} turns a quarter. Straighten finds the tilt from text and ruled lines. Gridlines show level and plumb lines."),
-    ("Align card:", "Also correct rotation, Pixel-exact seams, Fast start, Global sub-pixel solve, Use the graphics card, Straighten after aligning, and align automatically after loading. Hover a box to read what it does."),
-    ("Export card:", "Seam blends in the middle of the overlap, or the top piece wins with a hard cut. Max size (MB) is the limit for the Auto format."),
+    ("Align card:", "Also correct rotation, Search range, Max tilt, Pixel-exact seams, Fast start, Global sub-pixel solve, Use the graphics card, Straighten after aligning, and align automatically after loading. Hover a box to read what it does."),
+    ("Export card:", "Output size, Colour or Grayscale, Format (Auto gives JPEG when the PNG is over Max size), File name. Advanced: Seam (blend in the middle of the overlap, or the top piece wins with a hard cut), Blend width, Scan DPI (written into the file), Colours kept and Colour boost for Clean scan noise, Max size (MB)."),
 ];
