@@ -303,7 +303,7 @@ fn mode_row(ui: &mut egui::Ui, params: &mut Params, sheet: &mut Sheet) {
             sheet.overlap = THIN_START;
         }
     }
-    let tip = "No overlap, nothing to match: each piece starts where the one before it stops, in the order added. Auto-Fix & Align only places the pieces on the grid. Move or turn a piece by hand where it needs it.";
+    let tip = "No overlap, nothing to match: each piece starts where the one before it stops. Auto-Fix & Align tests which way round two pieces fit (by their edges), then places them on the grid, touching. Move or turn a piece by hand where it needs it.";
     if piece::button(ui, row[2], None, "Side by side", params.butt, tip) && !params.butt {
         params.thin = true;
         params.butt = true;
