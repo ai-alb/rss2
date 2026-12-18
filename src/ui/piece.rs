@@ -34,6 +34,9 @@ pub enum PieceAction {
     TurnLayout,
 }
 
+/// The most rows or columns the Row and Column lists offer (Auto-Fix reads up to 12 as well).
+const MAX_PICK: usize = 12;
+
 pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, butt: bool, action: &mut Option<Action>) {
     // widgets are per piece, so half typed text never carries over to another one
     ui.push_id(id, |ui| {
@@ -78,8 +81,9 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, butt:
                 *action = Some(Action::Piece(PieceAction::AutoFix));
             }
             let cells = labelled(ui, &["Row", "Column"]);
-            let new_row = pick(ui, cells[0], "row", row, sheet.rows);
-            let new_col = pick(ui, cells[1], "col", col, sheet.cols);
+            // one more than the grid has, so a piece can be sent to a new row or column (design D62)
+            let new_row = pick(ui, cells[0], "row", row, (sheet.rows + 1).min(MAX_PICK));
+            let new_col = pick(ui, cells[1], "col", col, (sheet.cols + 1).min(MAX_PICK));
             if (new_row, new_col) != (row, col) {
                 *action = Some(Action::Piece(PieceAction::Cell(new_row, new_col)));
             }

@@ -137,6 +137,7 @@ impl App {
             return;
         };
         match action {
+            PieceAction::Cell(row, col) if self.sidebar.align.butt => self.sheet.move_cell_flow(id, row, col),
             PieceAction::Cell(row, col) => self.sheet.move_cell(id, row, col),
             PieceAction::Turn(degrees) => {
                 let label = if degrees < 0.0 { "rotate -90\u{b0}" } else { "rotate +90\u{b0}" };

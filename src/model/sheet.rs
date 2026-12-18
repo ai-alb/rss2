@@ -92,10 +92,63 @@ impl Sheet {
             return;
         }
         self.remember("move cell");
+        // a cell past the grid (design D62) makes the grid bigger
+        self.rows = self.rows.max(row + 1);
+        self.cols = self.cols.max(col + 1);
         if let Some(other) = self.pieces.iter_mut().find(|p| p.row == row && p.col == col) {
             (other.row, other.col) = old;
         }
         (self.pieces[at].row, self.pieces[at].col) = (row, col);
+    }
+
+    /// Side by side (design D62): the piece is forced into a cell and the others rearrange. All scans on one row
+    /// (or column) and the cell on that line: the piece takes that place in the line, the others shift along, the
+    /// line has no gaps. Any other case: a piece in the cell takes the old cell. Then every visible piece goes to
+    /// its cell, so the scans touch.
+    pub fn move_cell_flow(&mut self, id: u32, row: usize, col: usize) {
+        let Some(at) = self.pieces.iter().position(|p| p.id == id) else {
+            return;
+        };
+        let old = (self.pieces[at].row, self.pieces[at].col);
+        if old == (row, col) {
+            return;
+        }
+        let in_row = row == old.0 && self.pieces.iter().all(|p| p.row == old.0);
+        let in_col = col == old.1 && self.pieces.iter().all(|p| p.col == old.1);
+        if !in_row && !in_col {
+            self.move_cell(id, row, col);
+            self.place_all();
+            return;
+        }
+        self.remember("move cell");
+        let along = |c: (usize, usize)| if in_row { c.1 } else { c.0 };
+        let mut order: Vec<usize> = (0..self.pieces.len()).filter(|&i| i != at).collect();
+        order.sort_by_key(|&i| along((self.pieces[i].row, self.pieces[i].col)));
+        order.insert(along((row, col)).min(order.len()), at);
+        for (k, &i) in order.iter().enumerate() {
+            let p = &mut self.pieces[i];
+            if in_row {
+                p.col = k;
+            } else {
+                p.row = k;
+            }
+        }
+        (self.rows, self.cols) = grid::trimmed(&self.pieces);
+        self.place_all();
+    }
+
+    /// Every visible piece goes to the place its cell has in the grid layout (design D61, D62).
+    fn place_all(&mut self) {
+        for i in 0..self.pieces.len() {
+            if !self.pieces[i].visible {
+                continue;
+            }
+            let at = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (self.pieces[i].row, self.pieces[i].col));
+            let p = &mut self.pieces[i];
+            (p.x, p.y) = at;
+            p.laid = p.image_centre();
+            p.warn = false;
+        }
     }
 
     /// Side by side (design D61): after a drag the piece takes the grid cell nearest to where it lies, a piece
@@ -123,16 +176,7 @@ impl Sheet {
             }
             (self.pieces[at].row, self.pieces[at].col) = cell;
         }
-        for i in 0..self.pieces.len() {
-            if !self.pieces[i].visible {
-                continue;
-            }
-            let at = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (self.pieces[i].row, self.pieces[i].col));
-            let p = &mut self.pieces[i];
-            (p.x, p.y) = at;
-            p.laid = p.image_centre();
-            p.warn = false;
-        }
+        self.place_all();
     }
 
     /// Turns the piece by `degrees`, clockwise.
