@@ -1,7 +1,11 @@
 //! Side by side layout on the sheet: moving a scan to a cell, placing every scan on its cell, settling the scans when
 //! the mode is switched on, dropping a scan after a drag (designs D61 to D75). Split from `sheet.rs` (review R38).
 
+use std::sync::Arc;
+
+use super::frame::Frame;
 use super::grid;
+use super::piece::Crop;
 use super::sheet::Sheet;
 use super::unit;
 
@@ -121,6 +125,37 @@ impl Sheet {
         if self.pieces.len() >= 2 {
             self.settle();
         }
+    }
+
+    /// The mode was switched (design D81): every scan goes back to the way it was loaded (no turn, no tilt, no crop,
+    /// visible, no group, the pixels before any seam fit) in load order, and the mode lays them out as a fresh
+    /// load: Side by side on one row, touching, Overlap on the provisional grid. One undo step, none without scans.
+    pub fn refresh(&mut self, butt: bool) {
+        if self.pieces.is_empty() {
+            return;
+        }
+        self.remember("fresh layout");
+        self.butt = butt;
+        self.turned = false;
+        self.frame = Frame::default();
+        self.pieces.sort_by_key(|p| p.id);
+        let n = self.pieces.len();
+        let (rows, cols) = if butt { (1, n) } else { grid::provisional(n) };
+        (self.rows, self.cols) = (rows, cols);
+        for (k, p) in self.pieces.iter_mut().enumerate() {
+            (p.row, p.col) = (k / cols, k % cols);
+            p.rot = 0.0;
+            p.crop = Crop::default();
+            p.visible = true;
+            p.group = None;
+            p.score = None;
+            p.warn = false;
+            if let Some(scan) = self.originals.get(&p.id) {
+                (p.w, p.h) = (scan.w, scan.h);
+                self.images.insert(p.id, Arc::clone(scan));
+            }
+        }
+        self.place_all();
     }
 
     /// Side by side (design D61, D63): after a drag the piece takes the place nearest to where it lies (`snap.rs`):
