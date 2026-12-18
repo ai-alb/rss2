@@ -174,6 +174,10 @@ impl App {
         if self.exporter.busy() {
             return;
         }
+        // Side by side: the cells say where the scans lie, so scans off their cell go back first (design D64)
+        if self.sheet.butt {
+            self.sheet.settle();
+        }
         let Some(bounds) = self.sheet.canvas() else {
             self.say("Load at least one scan.", Tone::Plain);
             return;

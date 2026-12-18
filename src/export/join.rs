@@ -47,7 +47,7 @@ pub fn line_up(rects: &[Rect]) -> Result<(Axis, Vec<usize>), String> {
     } else if column {
         Axis::Column
     } else {
-        return Err("The lossless join needs the scans on one row with the top edges level, or on one column with the left edges level. Press Reorder.".to_string());
+        return Err("The scans are not in one line. The lossless join needs one row or one column: drag the scans into a line.".to_string());
     };
     let start = |r: &Rect| match axis {
         Axis::Row => left(r),

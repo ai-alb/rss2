@@ -180,10 +180,28 @@ impl Sheet {
         }
     }
 
+    /// Side by side: pieces that lie off their cell (left there by the Overlap mode, say) go back to it, touching.
+    /// One undo step, none when nothing moves. Called when the mode is switched on and before an export.
+    pub fn settle(&mut self) {
+        let off = (0..self.pieces.len()).any(|i| {
+            let p = &self.pieces[i];
+            let (x, y) = self.home(i);
+            p.visible && ((p.x - x).abs() > 0.01 || (p.y - y).abs() > 0.01)
+        });
+        if off {
+            self.remember("side by side");
+            self.place_all();
+        }
+    }
+
     /// Side by side was switched on (design D64): scans that lie on a grid flow into one row, in cell order, touching.
-    /// A row or a column stays as it is. One undo step.
+    /// A row or a column stays as it is but settles on its cells. One undo step.
     pub fn flow_line(&mut self) {
-        if self.pieces.len() < 2 || self.line_axis().is_some() {
+        if self.pieces.len() < 2 {
+            return;
+        }
+        if self.line_axis().is_some() {
+            self.settle();
             return;
         }
         self.remember("side by side");
