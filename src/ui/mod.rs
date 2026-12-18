@@ -6,6 +6,7 @@ pub mod export_card;
 pub mod glyph;
 pub mod gridmap;
 pub mod help;
+pub mod look;
 pub mod piece;
 pub mod sidebar;
 pub mod stage;

@@ -309,10 +309,10 @@ fn step_box(ui: &mut egui::Ui, width: f32, n: &str, title: &str, sub: &str, soli
 
 /// What the button colours mean: a sample chip and one short line each.
 fn colours(ui: &mut egui::Ui) {
-    let blue = (theme::mix(theme::ACCENT, theme::SURF2, 0.16), theme::mix(theme::ACCENT, theme::LINE2, 0.5), theme::ACCENT_TEXT);
+    let blue = (theme::ACCENT, theme::mix(egui::Color32::WHITE, theme::ACCENT, 0.10), egui::Color32::WHITE);
     let amber = (theme::mix(theme::WARN, theme::SURF2, 0.10), theme::mix(theme::WARN, theme::LINE2, 0.5), theme::WARN);
     let red = (theme::mix(theme::ERR, theme::SURF2, 0.10), theme::mix(theme::ERR, theme::LINE2, 0.45), theme::ERR);
-    let list = [("Blue", blue, "the next step"), ("Amber", amber, "flips the whole layout"), ("Red", red, "removes or resets")];
+    let list = [("Blue", blue, "the main step of a card"), ("Amber", amber, "flips the whole layout"), ("Red", red, "removes or resets")];
     for (name, (fill, line, ink), what) in list {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;

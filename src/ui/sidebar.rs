@@ -1,9 +1,10 @@
 //! The left column: one collapsible card per step.
 
-use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, RichText, Sense, Shape, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, RichText, Sense, Shape, Stroke};
 
 use super::gridmap::{Click, GridMap};
 use super::piece::{self, PieceAction};
+use super::look::{self, Role};
 use super::{align_card, export_card, glyph, theme, whole_card};
 use crate::align::Params;
 use crate::export::plan::Settings;
@@ -367,26 +368,8 @@ fn reset_row(ui: &mut egui::Ui, action: &mut Option<Action>) {
 /// A button that deletes or resets: red at rest (`danger`, html `button.danger`), stronger under the pointer.
 /// Every caller passes `danger` (design D53).
 pub fn delete_button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, danger: bool, tip: &str) -> bool {
-    const ICON: f32 = 13.85;
-    const SPACE: f32 = 5.0;
-    let response = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
-    let hot = response.hovered();
-    let red = danger || hot;
-    let fill = if hot { theme::mix(theme::ERR, theme::SURF2, 0.14) } else { theme::SURF2 };
-    let line = if red { theme::mix(theme::ERR, theme::LINE2, 0.45) } else { theme::LINE2 };
-    let colour = if red { theme::ERR } else { theme::TEXT };
-    let painter = ui.painter();
-    painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-    let lead = if icon.is_some() { ICON + SPACE } else { 0.0 };
-    let at = pos2(rect.center().x + lead / 2.0, rect.center().y);
-    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::regular(12.04), colour);
-    if let Some(icon) = icon {
-        let place = Rect::from_center_size(pos2(shown.left() - SPACE - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-        glyph::draw(painter, place, icon, colour);
-    }
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let response = if tip.is_empty() { response } else { response.on_hover_text(tip) };
-    response.clicked()
+    let role = if danger { Role::Danger } else { Role::Secondary };
+    look::button(ui, rect, role, icon, text, tip, true)
 }
 
 /// Button with the undo arrow, greyed out while there is nothing to undo.
@@ -400,43 +383,16 @@ pub(super) fn redo_button(ui: &mut egui::Ui, rect: Rect, key: &str, last: Option
 }
 
 fn history_button(ui: &mut egui::Ui, rect: Rect, name: &str, mark: glyph::Glyph, key: &str, last: Option<&str>) -> bool {
-    const ICON: f32 = 13.85;
-    const GAP: f32 = 7.0;
-    let enabled = last.is_some();
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let response = ui.interact(rect, ui.make_persistent_id(name), sense);
-    let fill = if enabled && response.hovered() { theme::SURF3 } else { theme::SURF2 };
-    // html `button:disabled`: opacity .4
-    let opacity = if enabled { 1.0 } else { 0.4 };
-    let text = theme::fade(theme::TEXT, opacity);
-    let painter = ui.painter();
-    let line = Stroke::new(1.0, theme::fade(theme::LINE2, opacity));
-    painter.rect(rect, 8.0, theme::fade(fill, opacity), line, StrokeKind::Inside);
-    let at = pos2(rect.center().x + (ICON + GAP) / 2.0, rect.center().y);
-    let shown = painter.text(at, Align2::CENTER_CENTER, name, theme::regular(12.04), text);
-    let icon = Rect::from_center_size(pos2(shown.left() - GAP - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-    glyph::draw(painter, icon, mark, text);
     let tip = last.map_or_else(|| format!("Nothing to {} ({key}).", name.to_lowercase()), |l| format!("{name} {l} ({key})."));
-    let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
-    response.on_hover_text(tip).clicked() && enabled
+    look::button(ui, rect, Role::Secondary, Some(mark), name, &tip, last.is_some())
 }
 
 /// Html `button.tint`: accent tinted, icon left of the text. Returns true when clicked.
 pub(super) fn tint_button(ui: &mut egui::Ui, rect: Rect, mark: glyph::Glyph, text: &str, tip: &str) -> bool {
-    const ICON: f32 = 13.85;
-    const GAP: f32 = 7.0;
-    let response = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
-    let fill = theme::mix(theme::ACCENT, theme::SURF2, if response.hovered() { 0.26 } else { 0.16 });
-    let line = theme::mix(theme::ACCENT, theme::LINE2, 0.5);
-    let painter = ui.painter();
-    painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-    // the text sits centred in what is left of the group (icon + gap + text)
-    let at = pos2(rect.center().x + (ICON + GAP) / 2.0, rect.center().y);
-    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::regular(12.04), theme::ACCENT_TEXT);
-    let icon = Rect::from_center_size(pos2(shown.left() - GAP - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-    glyph::draw(painter, icon, mark, theme::ACCENT_TEXT);
-    response
-        .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(tip)
-        .clicked()
+    look::button(ui, rect, Role::Tint, Some(mark), text, tip, true)
+}
+
+/// The one solid blue button of a card (design D74).
+pub(super) fn primary_button(ui: &mut egui::Ui, rect: Rect, mark: glyph::Glyph, text: &str, tip: &str) -> bool {
+    look::button(ui, rect, Role::Primary, Some(mark), text, tip, true)
 }

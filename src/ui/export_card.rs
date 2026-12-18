@@ -1,10 +1,11 @@
 //! The Export card (html 298-332) and the foot of the sidebar with the size line and the Download buttons (html 334-339).
 //! Size, colour, format, name, paper levelling, clean scan noise, seam, DPI, max size.
 
-use eframe::egui::{self, vec2, Align2, CursorIcon, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder};
+use eframe::egui::{self, vec2, Rect, RichText, Sense, Stroke, UiBuilder};
 
 use super::piece::{button, columns, labelled, number, number_with, Wheel};
 use super::sidebar::{self, Action};
+use super::look::{self, Role};
 use super::{glyph, theme};
 use crate::export::estimate::Row;
 use crate::export::plan::{Format, Plan, Seam, Settings, BOOSTS, COLOURS, SCALES};
@@ -193,23 +194,10 @@ fn images_block(ui: &mut egui::Ui, est: &EstimateView) {
     });
 }
 
-/// A tall accent-tinted button over the full width: the one action of the card that needs to be seen.
+/// A tall tinted button over the full width (design D74).
 fn big_button(ui: &mut egui::Ui, text: &str, tip: &str) -> bool {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
-    let on = ui.is_enabled();
-    let (fill, line, colour) = if !on {
-        (theme::SURF2, theme::LINE, theme::MUTED)
-    } else if response.is_pointer_button_down_on() {
-        (theme::mix(theme::ACCENT, theme::SURF2, 0.55), theme::ACCENT_TEXT, egui::Color32::WHITE)
-    } else if response.hovered() {
-        (theme::mix(theme::ACCENT, theme::SURF2, 0.42), theme::ACCENT_TEXT, egui::Color32::WHITE)
-    } else {
-        (theme::mix(theme::ACCENT, theme::SURF2, 0.28), theme::ACCENT, theme::ACCENT_TEXT)
-    };
-    let painter = ui.painter();
-    painter.rect(rect, 8.0, fill, Stroke::new(1.5, line), StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(13.5), colour);
-    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked()
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+    look::button(ui, rect, Role::Tint, None, text, tip, true)
 }
 
 /// A value typed into the DPI field stays, whatever the next scans state.

@@ -5,7 +5,7 @@ use eframe::egui::{self, RichText};
 
 use super::export_card::choose;
 use super::piece::{button, columns, labelled, number_with, Wheel};
-use super::sidebar::{more, redo_button, tint_button, undo_button, Action};
+use super::sidebar::{more, primary_button, redo_button, undo_button, Action};
 use super::{glyph, theme};
 use crate::align::Params;
 use crate::keys::{self, Act, KeyMap};
@@ -23,7 +23,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap
     } else {
         ("Auto-Fix All & Align", "Rotate every piece upright, align all pieces, then straighten the result.")
     };
-    if tint_button(ui, row[0], glyph::Glyph::Zap, label, tip) {
+    if primary_button(ui, row[0], glyph::Glyph::Zap, label, tip) {
         *action = Some(Action::AutoAll);
     }
     let row = columns(ui, 2);

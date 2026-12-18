@@ -3,6 +3,7 @@
 use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, StrokeKind, UiBuilder};
 
 use super::sidebar::{self, Action};
+use super::look::{self, Role};
 use super::{glyph, theme, wheel};
 use crate::model::crop::Side;
 use crate::model::sheet::Sheet;
@@ -195,18 +196,7 @@ fn visible_box(ui: &mut egui::Ui, rect: Rect, shown: &mut bool) -> bool {
 
 /// Html `button.turn` (CSS 55-56): warning colour.
 fn turn_button(ui: &mut egui::Ui, rect: Rect, text: &str, tip: &str) -> bool {
-    const ICON: f32 = 13.85;
-    const SPACE: f32 = 7.0;
-    let response = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
-    let fill = theme::mix(theme::WARN, theme::SURF2, if response.hovered() { 0.18 } else { 0.10 });
-    let line = theme::mix(theme::WARN, theme::LINE2, 0.5);
-    let painter = ui.painter();
-    painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-    let at = pos2(rect.center().x + (ICON + SPACE) / 2.0, rect.center().y);
-    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::semibold(12.04), theme::WARN);
-    let icon = Rect::from_center_size(pos2(shown.left() - SPACE - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-    glyph::draw(painter, icon, glyph::Glyph::RotR, theme::WARN);
-    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked()
+    look::button(ui, rect, Role::Caution, Some(glyph::Glyph::RotR), text, tip, true)
 }
 
 /// A typed or dragged change of the pose; changes close together share one undo step.
@@ -298,24 +288,6 @@ pub(super) fn number_with(ui: &mut egui::Ui, rect: Rect, value: f64, decimals: u
 
 /// A button with an optional icon left of its text. `on` = switched on (html `button.on`).
 pub(super) fn button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, on: bool, tip: &str) -> bool {
-    const ICON: f32 = 13.85;
-    const SPACE: f32 = 5.0;
-    let response = ui.interact(rect, ui.make_persistent_id(tip), Sense::click());
-    let (fill, line, colour) = if on {
-        (theme::ACCENT, theme::ACCENT, egui::Color32::WHITE)
-    } else if response.hovered() {
-        (theme::SURF3, theme::LINE2, theme::TEXT)
-    } else {
-        (theme::SURF2, theme::LINE2, theme::TEXT)
-    };
-    let painter = ui.painter();
-    painter.rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-    let lead = if icon.is_some() { ICON + SPACE } else { 0.0 };
-    let at = pos2(rect.center().x + lead / 2.0, rect.center().y);
-    let shown = painter.text(at, Align2::CENTER_CENTER, text, theme::regular(12.04), colour);
-    if let Some(icon) = icon {
-        let place = Rect::from_center_size(pos2(shown.left() - SPACE - ICON / 2.0, rect.center().y), vec2(ICON, ICON));
-        glyph::draw(painter, place, icon, colour);
-    }
-    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked()
+    let role = if on { Role::Primary } else { Role::Secondary };
+    look::button(ui, rect, role, icon, text, tip, true)
 }
