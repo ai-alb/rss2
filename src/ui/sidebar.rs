@@ -57,6 +57,8 @@ pub struct Look<'a> {
 /// What the user asked for in the sidebar.
 pub enum Action {
     AddMany,
+    /// Add the scans inside a folder.
+    AddFolder,
     /// Add one scan into the empty cell (row, column).
     AddOne(usize, usize),
     ResetLayout,
@@ -270,6 +272,7 @@ fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Lo
     ui.spacing_mut().item_spacing.y = 8.0;
     mode_row(ui, params, sheet);
     add_row(ui, sheet, params.butt, action);
+    folder_row(ui, action);
     match map.show(ui, sheet, look.drag) {
         Some(Click::Piece(id)) => sheet.sel = Some(id),
         Some(Click::Empty(row, col)) => *action = Some(Action::AddOne(row, col)),
@@ -320,6 +323,15 @@ fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, butt: bool, action: &mut Option
             ui.put(field, drag);
         });
     });
+}
+
+/// "Add folder": one full width button of the same look as "Add scans" (design D73).
+fn folder_row(ui: &mut egui::Ui, action: &mut Option<Action>) {
+    const CONTROL: f32 = 34.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), CONTROL), Sense::hover());
+    if tint_button(ui, rect, glyph::Glyph::Upload, "Add folder\u{2026}", "Choose a folder: the PNG and JPG files directly inside it are added in name order. You can also drop a folder on the window.") {
+        *action = Some(Action::AddFolder);
+    }
 }
 
 /// Html `input`, `select`: filled, thin border, 8 px corners.

@@ -12,19 +12,40 @@ use crate::ui::cursor;
 use crate::ui::sidebar::Tone;
 
 impl App {
-    /// Starts a load into `cell`, or into the free cells when `None`. `paths` are dropped files;
-    /// `None` opens the file dialog.
-    pub(super) fn start(&mut self, ctx: &egui::Context, cell: Option<(usize, usize)>, paths: Option<Vec<PathBuf>>) {
+    /// False (with a line for the user) while the alignment, an export or another load is running.
+    fn can_load(&mut self) -> bool {
         if self.aligner.busy() {
             self.say("Wait for the alignment to finish, or cancel it.", Tone::Plain);
-            return;
+            return false;
         }
         if self.exporter.busy() {
             self.say("Wait for the export to finish.", Tone::Plain);
-            return;
+            return false;
         }
         if self.loader.busy() {
             self.say("Still loading the previous scans...", Tone::Plain);
+            return false;
+        }
+        true
+    }
+
+    /// The folder dialog: the scans directly inside the folder go into the free cells.
+    pub(super) fn start_folder(&mut self, ctx: &egui::Context) {
+        if !self.can_load() {
+            return;
+        }
+        let room = self.sheet.room();
+        if room == 0 {
+            self.say(format!("The sheet already holds {MAX_SCANS} scans. Remove some first."), Tone::Bad);
+            return;
+        }
+        self.loader.pick_folder(ctx, Target::Many(room));
+    }
+
+    /// Starts a load into `cell`, or into the free cells when `None`. `paths` are dropped files;
+    /// `None` opens the file dialog.
+    pub(super) fn start(&mut self, ctx: &egui::Context, cell: Option<(usize, usize)>, paths: Option<Vec<PathBuf>>) {
+        if !self.can_load() {
             return;
         }
         let room = self.sheet.room();
@@ -44,6 +65,13 @@ impl App {
     /// Files dropped on the window. One file on an empty grid cell goes into that cell, everything
     /// else fills the free cells (html 596 and 1067-1073).
     pub(super) fn dropped(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
+        // a dropped folder stands for the scans inside it
+        let given = paths.len();
+        let paths = load::expand(paths);
+        if paths.is_empty() && given > 0 {
+            self.say("No PNG or JPG files in the dropped folder.", Tone::Bad);
+            return;
+        }
         let cell = cursor::position(ctx).and_then(|p| self.sidebar.cell_at(p));
         if let Some((row, col)) = cell {
             let scans: Vec<PathBuf> = paths.iter().filter(|p| load::is_scan(p)).cloned().collect();

@@ -35,7 +35,7 @@ pub fn mouse() -> Vec<Row> {
         row(vec![key("Wheel")], "zoom"),
         row(vec![key("Ctrl+Wheel")], "zoom faster"),
         row(vec![key("Alt+Wheel")], "step a field or dropdown (Shift 10\u{d7})"),
-        row(vec![key("Drop files")], "add scans \u{b7} drop on a cell to place one"),
+        row(vec![key("Drop files")], "add scans or a folder \u{b7} on a cell: place one"),
     ]
 }
 

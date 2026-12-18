@@ -31,6 +31,16 @@ pub struct Loader {
     rx: Option<Receiver<Event>>,
 }
 
+/// Where the files of a load come from.
+enum Origin {
+    /// The file dialog.
+    Dialog,
+    /// The folder dialog: the scans directly inside the folder picked.
+    Folder,
+    /// Files already known (dropped on the window).
+    Files(Vec<PathBuf>),
+}
+
 impl Loader {
     pub fn new() -> Self {
         Self { rx: None }
@@ -42,12 +52,17 @@ impl Loader {
 
     /// Shows the file dialog (on the worker thread), then loads what was picked.
     pub fn pick(&mut self, ctx: &egui::Context, target: Target) {
-        self.spawn(ctx, target, None);
+        self.spawn(ctx, target, Origin::Dialog);
+    }
+
+    /// Shows the folder dialog (on the worker thread), then loads the scans inside the folder picked.
+    pub fn pick_folder(&mut self, ctx: &egui::Context, target: Target) {
+        self.spawn(ctx, target, Origin::Folder);
     }
 
     /// Loads these files.
     pub fn load(&mut self, ctx: &egui::Context, target: Target, paths: Vec<PathBuf>) {
-        self.spawn(ctx, target, Some(paths));
+        self.spawn(ctx, target, Origin::Files(paths));
     }
 
     /// Events since the last call, oldest first.
@@ -76,7 +91,7 @@ impl Loader {
         events
     }
 
-    fn spawn(&mut self, ctx: &egui::Context, target: Target, paths: Option<Vec<PathBuf>>) {
+    fn spawn(&mut self, ctx: &egui::Context, target: Target, from: Origin) {
         if self.busy() {
             return;
         }
@@ -84,13 +99,30 @@ impl Loader {
         self.rx = Some(rx);
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let paths = paths.unwrap_or_else(|| {
-                let dialog = rfd::FileDialog::new().add_filter("Scans", &["png", "jpg", "jpeg"]);
-                match target {
-                    Target::Many(_) => dialog.set_title("Add scans").pick_files().unwrap_or_default(),
-                    Target::Cell(..) => dialog.set_title("Add scan").pick_file().into_iter().collect(),
+            let paths = match from {
+                Origin::Files(paths) => paths,
+                Origin::Dialog => {
+                    let dialog = rfd::FileDialog::new().add_filter("Scans", &["png", "jpg", "jpeg"]);
+                    match target {
+                        Target::Many(_) => dialog.set_title("Add scans").pick_files().unwrap_or_default(),
+                        Target::Cell(..) => dialog.set_title("Add scan").pick_file().into_iter().collect(),
+                    }
                 }
-            });
+                // a closed dialog gives nothing: the sheet and the status line stay as they are
+                Origin::Folder => match rfd::FileDialog::new().set_title("Add folder").pick_folder() {
+                    Some(dir) => {
+                        let found = scans_in(&dir);
+                        if found.is_empty() {
+                            let problems = vec!["No PNG or JPG files in that folder.".to_string()];
+                            let _ = tx.send(Event::Done { target, skipped: 0, problems });
+                            ctx.request_repaint();
+                            return;
+                        }
+                        found
+                    }
+                    None => Vec::new(),
+                },
+            };
             run(&tx, &ctx, paths, target);
         });
     }
@@ -134,6 +166,19 @@ pub fn is_scan(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
+}
+
+/// The scans directly inside `dir` (no subfolders). An unreadable folder gives none.
+pub fn scans_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_file() && is_scan(p)).collect()
+}
+
+/// Dropped folders are replaced by the scans inside them (one level); files stay as they are.
+pub fn expand(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    paths.into_iter().flat_map(|p| if p.is_dir() { scans_in(&p) } else { vec![p] }).collect()
 }
 
 fn file_name(path: &Path) -> String {

@@ -316,6 +316,7 @@ impl App {
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::AddMany => self.start(ctx, None, None),
+            Action::AddFolder => self.start_folder(ctx),
             Action::AddOne(row, col) => self.start(ctx, Some((row, col)), None),
             Action::ResetLayout => {
                 if !self.sheet.pieces.is_empty() {
