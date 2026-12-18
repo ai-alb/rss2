@@ -184,9 +184,16 @@ pub fn safe_filename(raw: &str) -> String {
             in_run = false;
         }
     }
-    let out = out.trim_matches('.');
+    let out = out.trim_matches(|c| c == '.' || c == ' ');
     if out.is_empty() {
-        "stitched-plan".to_string()
+        return "stitched-plan".to_string();
+    }
+    // Windows device names (also with an extension) can not be file names
+    let stem = out.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0');
+    if device {
+        format!("_{out}")
     } else {
         out.to_string()
     }

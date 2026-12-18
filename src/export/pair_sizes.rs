@@ -5,11 +5,13 @@
 use std::sync::Arc;
 
 use super::job::mb;
+use super::join::Rect;
+use super::join_grid;
+use super::units;
 use super::plan::{safe_filename, Settings};
 use crate::io::decode::Scan;
 use crate::model::piece::{Crop, Piece};
 use crate::model::sheet::Sheet;
-use crate::model::unit;
 
 /// What is known about the size of one image.
 pub enum Size {
@@ -38,6 +40,12 @@ fn image_size(parts: &[(Piece, Arc<Scan>)]) -> Size {
     }
     if jpeg != parts.len() {
         return Size::Refused;
+    }
+    if parts.len() > 1 {
+        let rects: Vec<Rect> = parts.iter().map(|(p, s)| Rect { x: p.x, y: p.y, w: s.w, h: s.h }).collect();
+        if join_grid::layout(&rects).is_err() {
+            return Size::Refused;
+        }
     }
     let mut total = 0usize;
     for (p, scan) in parts {
@@ -70,9 +78,7 @@ pub fn lines(sheet: &Sheet, s: &Settings) -> Vec<Line> {
         return Vec::new();
     }
     let base = safe_filename(&s.name);
-    let flat: Vec<Piece> = pieces.iter().map(|(p, _)| p.clone()).collect();
-    let mut units = unit::units(&flat);
-    units.sort_by_key(|g| (flat[g[0]].row, flat[g[0]].col));
+    let units = units::groups(&pieces);
     if s.one_image || units.iter().all(|g| g.len() == 1) {
         return vec![Line { file: format!("{base}.{}", extension(&pieces)), size: image_size(&pieces) }];
     }

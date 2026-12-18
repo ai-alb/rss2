@@ -1,7 +1,7 @@
 //! Side by side export, one image per continuation pair (design D69): the pairs Reorder found (design D68) are
 //! saved each as its own image, a scan without a pair as its own file. One folder, files `<name>-1`, `<name>-2`, ...
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -92,9 +92,18 @@ pub(super) fn export_units(
         )));
     }
     say("Saving the images\u{2026}".to_string());
+    let mut written: Vec<PathBuf> = Vec::new();
     for image in &images {
         let path = dir.join(&image.file);
-        save(&path, &image.data).map_err(|e| Stop::Failed(format!("Can't save \"{}\". {e}", path.display())))?;
+        if let Err(e) = save(&path, &image.data) {
+            // the files of this run did not exist before (checked above): take them away again, so no half set stays
+            for done in &written {
+                let _ = std::fs::remove_file(done);
+            }
+            let note = if written.is_empty() { String::new() } else { format!(" The {} image(s) written before it were removed again: nothing was saved.", written.len()) };
+            return Err(Stop::Failed(format!("Can't save \"{}\". {e}{note}", path.display())));
+        }
+        written.push(path);
     }
     let list: Vec<String> = images.iter().map(|i| format!("{} ({} MB, {} \u{d7} {} px)", i.file, mb(i.data.len()), i.w, i.h)).collect();
     let mut text = format!("Saved {total} image{} in {}: {}.", if total == 1 { "" } else { "s" }, dir.display(), list.join(", "));

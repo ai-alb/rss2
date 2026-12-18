@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::compose::Stop;
+use super::job::mb;
 use super::join::{self, Part, Rect};
 use super::join_grid::{self, Layout};
 use crate::io::decode::Scan;
@@ -26,10 +27,6 @@ pub struct Joined {
 
 fn name(p: &Piece) -> String {
     format!("R{}C{}", p.row + 1, p.col + 1)
-}
-
-fn mb(bytes: usize) -> String {
-    format!("{:.1}", bytes as f64 / 1_048_576.0)
 }
 
 /// `Ok(None)`: the scans are PNG (or there are none): the normal export writes them, pixel for pixel.
