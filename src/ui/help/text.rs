@@ -56,6 +56,7 @@ pub fn keyboard(map: &KeyMap) -> Vec<Row> {
         row(vec![ctrl(map, Act::Undo)], "undo"),
         row(vec![ctrl(map, Act::Redo)], &format!("redo (also Ctrl+Shift+{})", keys::label(map.get(Act::Undo)))),
         row(vec![act(map, Act::Help)], "open / close Help"),
+        row(vec![key("Delete")], "remove the selected piece"),
         row(vec![key("Enter")], "finish a whole-image crop or turn"),
         row(vec![key("Esc")], "leave a mode \u{b7} cancel a job \u{b7} close Help"),
     ]
@@ -79,5 +80,9 @@ pub const TIPS: &[(&str, &str)] = &[
     ("Check:", "See-through display. Doubled lines = mismatch."),
     ("Upside down:", "Turn layout 180\u{b0}."),
     ("One piece off:", "drag it close, then Align selected."),
+    (
+        "Side by side:",
+        "Reorder puts pages that continue into pairs (teal frame); a pair moves and saves as one image. Wrong pair: Un-group, or drag a scan beside its page and press Group with neighbour. Download saves one file per pair; the Export card lists each with its size.",
+    ),
     ("Unsure:", "hover any button to read what it does."),
 ];
