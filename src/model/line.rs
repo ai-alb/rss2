@@ -1,5 +1,5 @@
-//! Side by side layout on the sheet: moving a scan to a cell, placing every scan on its cell, flowing scans into one
-//! line, dropping a scan after a drag (designs D61 to D68). Split from `sheet.rs` (review R38), no change in behaviour.
+//! Side by side layout on the sheet: moving a scan to a cell, placing every scan on its cell, settling the scans when
+//! the mode is switched on, dropping a scan after a drag (designs D61 to D75). Split from `sheet.rs` (review R38).
 
 use super::grid;
 use super::sheet::Sheet;
@@ -115,26 +115,12 @@ impl Sheet {
         }
     }
 
-    /// Side by side was switched on (design D64): scans that lie on a grid flow into one row, in cell order, touching.
-    /// A row or a column stays as it is but settles on its cells. One undo step.
-    pub fn flow_line(&mut self) {
-        if self.pieces.len() < 2 {
-            return;
-        }
-        if self.line_axis().is_some() {
+    /// Side by side was switched on (design D75): the layout stays as it is, one row, one column or a grid; the cells
+    /// do not change. Scans that lie off their cell go back to it, touching. One undo step, none when nothing moves.
+    pub fn start_side_by_side(&mut self) {
+        if self.pieces.len() >= 2 {
             self.settle();
-            return;
         }
-        self.remember("side by side");
-        let mut order: Vec<usize> = (0..self.pieces.len()).collect();
-        order.sort_by_key(|&i| (self.pieces[i].row, self.pieces[i].col));
-        for (k, &i) in order.iter().enumerate() {
-            self.pieces[i].row = 0;
-            self.pieces[i].col = k;
-        }
-        (self.rows, self.cols) = grid::compact(&mut self.pieces);
-        unit::heal(&mut self.pieces);
-        self.place_all();
     }
 
     /// Side by side (design D61, D63): after a drag the piece takes the place nearest to where it lies (`snap.rs`):
