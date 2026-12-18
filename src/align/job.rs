@@ -201,6 +201,7 @@ fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) 
     let anchors = near_anchors(&piece, others, run.params.reach());
     let name = label(&piece);
     let result = run.align(&piece, &anchors, &name, false);
+    let result = run.or_edge(result, &piece, &anchors);
     if report(&mut piece, result, send)? && !anchors.is_empty() {
         // html 1755: pixel-exact seam fit of the placed piece against its neighbours
         let mut list = anchors;
@@ -305,6 +306,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], auto: bool, send:
         let name = label(&piece);
         let fast = auto && run.params.fast_start && matched.contains(&piece.id);
         let result = if fast { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
+        let result = run.or_edge(result, &piece, &anchors);
         if report(&mut piece, result, send)? {
             done.push(piece);
         } else {

@@ -2,6 +2,7 @@
 //! neighbouring pieces, then a sub-pixel polish, then a joint polish of all pieces. The search and
 //! the seam work can run on the graphics card; the rest is CPU.
 
+mod edge;
 pub mod gpu;
 mod gray;
 pub mod job;
@@ -10,6 +11,7 @@ mod lin;
 mod one;
 mod polish;
 mod search;
+mod strip;
 
 use crate::model::piece::{Bounds, Piece};
 
