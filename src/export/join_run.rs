@@ -6,6 +6,7 @@ use super::compose::Stop;
 use super::job::mb;
 use super::join::{self, Part, Rect};
 use super::join_grid::{self, Layout};
+use super::markers::{self, Icc};
 use crate::io::decode::Scan;
 use crate::model::piece::{Crop, Piece};
 
@@ -99,6 +100,13 @@ pub fn run(pieces: &[(Piece, Arc<Scan>)], say: &dyn Fn(String)) -> Result<Option
             (data, join_grid::sentence(&report), report.w, report.h)
         }
     };
-    let text = format!("{sentence} Files together {} MB.", mb(files));
+    // the blocks are copied, the colour profile of the scans goes with them (design D72)
+    let sources: Vec<&[u8]> = pieces.iter().filter_map(|(_, s)| s.source.as_ref().map(|f| f.bytes.as_slice())).collect();
+    let (data, profile) = match markers::common(&sources) {
+        Icc::Same(segments) => (markers::put(data, &segments), " Colour profile kept."),
+        Icc::Differ => (data, " The scans have different colour profiles: none was written."),
+        Icc::None => (data, ""),
+    };
+    let text = format!("{sentence}{profile} Files together {} MB.", mb(files));
     Ok(Some(Joined { data, text, w, h }))
 }

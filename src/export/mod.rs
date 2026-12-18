@@ -10,6 +10,7 @@ pub mod join;
 pub mod join_grid;
 pub mod join_run;
 pub mod level;
+pub mod markers;
 pub mod pair_sizes;
 pub mod pdf;
 pub mod pixels;
