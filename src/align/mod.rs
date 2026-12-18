@@ -5,6 +5,7 @@
 mod edge;
 pub mod gpu;
 mod gray;
+mod group;
 pub mod job;
 mod joint;
 mod lin;

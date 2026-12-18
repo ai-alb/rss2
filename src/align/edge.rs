@@ -1,7 +1,8 @@
-//! Order test for Side by side mode (design D54 slice B, D55, D56, D59, D63): the pieces on the cells of the grid, which
+//! Order test for Side by side mode (design D54 slice B, D55, D56, D59, D63, D67): the pieces on the cells of the grid, which
 //! scan goes in which cell? The edges of the orders are compared; nothing slides.
 
 use super::gray::Cache;
+use super::group;
 use super::one::Run;
 use super::order::{self, Cells, Joins};
 use super::strip::{self, Plane, Side};
@@ -22,6 +23,8 @@ const ORDER_REACH: f64 = 0.10;
 const ORDER_MARGIN: f64 = 0.15;
 /// The most scans whose orders are tried (design D59, D63); the search drops dear branches early.
 const MAX_ORDER: usize = 10;
+/// The most scans whose pairs are looked for (design D67): every ordered pair is measured.
+const MAX_GROUP: usize = 16;
 
 fn label_of(p: &Piece) -> String {
     format!("R{}C{}", p.row + 1, p.col + 1)
@@ -48,10 +51,14 @@ impl Run<'_> {
     /// which way round do they join? The edges of both orders are compared. The other order is taken only when its edges clearly fit
     /// better (lower cost, and a clearer dip than the order on the grid); else the order stays. The pieces
     /// swap cells and go back to the grid places. Returns the line for the message list.
-    pub fn order_pair(&mut self, pieces: &mut [Piece], rows: usize, cols: usize, overlap: f64) -> Option<String> {
+    pub fn order_pair(&mut self, pieces: &mut [Piece], rows: &mut usize, cols: &mut usize, overlap: f64) -> Option<String> {
         let seen: Vec<usize> = (0..pieces.len()).filter(|&i| pieces[i].visible).collect();
         if seen.len() >= 3 {
-            return self.order_many(pieces, &seen, rows, cols, overlap);
+            // continuation pairs first (design D67); no pair found: the order of all scans (design D59, D63)
+            if let Some(line) = self.order_groups(pieces, &seen, rows, cols, overlap) {
+                return Some(line);
+            }
+            return self.order_many(pieces, &seen, *rows, *cols, overlap);
         }
         let &[i, j] = seen.as_slice() else { return None };
         let (first, second) = if (pieces[i].row, pieces[i].col) <= (pieces[j].row, pieces[j].col) { (i, j) } else { (j, i) };
@@ -78,12 +85,67 @@ impl Run<'_> {
         (pieces[first].row, pieces[first].col) = cell_b;
         (pieces[second].row, pieces[second].col) = cell_a;
         for k in [first, second] {
-            let at = crate::model::grid::corner_centre(pieces, rows, cols, overlap, &pieces[k]);
+            let at = crate::model::grid::corner_centre(pieces, *rows, *cols, overlap, &pieces[k]);
             let p = &mut pieces[k];
             (p.x, p.y) = at;
             p.laid = p.image_centre();
         }
         Some(format!("{line}: swapped."))
+    }
+
+    /// Side by side mode, 3 or more visible pieces (design D67): which scans continue each other? Every ordered pair is
+    /// measured (`join_cost`); a pair is two scans whose edges fit one way round only (`group::pairs`). Pairs and the
+    /// scans without a pair are units; the units go in the shape nearest to the one the scans lie in now, a pair
+    /// side by side, left half first. Turns kept, nothing slides. `None`: no pair found (the caller tries the order
+    /// of all scans). Returns the message line.
+    fn order_groups(&mut self, pieces: &mut [Piece], seen: &[usize], rows: &mut usize, cols: &mut usize, overlap: f64) -> Option<String> {
+        let n = seen.len();
+        if n > MAX_GROUP {
+            return None;
+        }
+        // scan `s` is the piece in cell `s` now (row by row); `owner[s]` is its place in `pieces`
+        let mut owner: Vec<usize> = seen.to_vec();
+        owner.sort_by_key(|&i| (pieces[i].row, pieces[i].col));
+        let mut join: Vec<Vec<group::Join>> = vec![vec![None; n]; n];
+        for a in 0..n {
+            for b in 0..n {
+                if a != b {
+                    let (pa, pb) = (pieces[owner[a]].clone(), pieces[owner[b]].clone());
+                    join[a][b] = self.join_cost(&pa, &pb, Side::Right);
+                }
+            }
+        }
+        let found = group::pairs(&join, MIN_SURE, ORDER_MARGIN);
+        if found.is_empty() {
+            return None;
+        }
+        let names: Vec<String> = owner.iter().map(|&i| label_of(&pieces[i])).collect();
+        let rank: Vec<usize> = (0..n).collect();
+        let units = group::units(&rank, &found);
+        let distinct = |f: fn(&Piece) -> usize| owner.iter().map(|&i| f(&pieces[i])).collect::<std::collections::BTreeSet<usize>>().len();
+        let k = group::per_row(units.len(), n, distinct(|p| p.row), distinct(|p| p.col));
+        let cells = group::cells(&units, k, n);
+        for (s, &(row, col)) in cells.iter().enumerate() {
+            (pieces[owner[s]].row, pieces[owner[s]].col) = (row, col);
+        }
+        *rows = cells.iter().map(|c| c.0 + 1).max().unwrap_or(1);
+        *cols = cells.iter().map(|c| c.1 + 1).max().unwrap_or(1);
+        for &i in &owner {
+            let at = crate::model::grid::corner_centre(pieces, *rows, *cols, overlap, &pieces[i]);
+            let p = &mut pieces[i];
+            (p.x, p.y) = at;
+            p.laid = p.image_centre();
+        }
+        let list = found.iter().map(|&(a, b)| format!("{} + {}", names[a], names[b])).collect::<Vec<_>>().join(", ");
+        let lines = units.len().div_ceil(k);
+        Some(format!(
+            "Order: {} continuation pair{} found (left + right: {list}), {} unit{} in {lines} row{} of up to {k}: reordered.",
+            found.len(),
+            if found.len() == 1 { "" } else { "s" },
+            units.len(),
+            if units.len() == 1 { "" } else { "s" },
+            if lines == 1 { "" } else { "s" }
+        ))
     }
 
     /// Side by side mode, 3 or more visible pieces (design D59, D63): which scan goes in which cell? The cells that

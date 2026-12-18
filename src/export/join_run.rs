@@ -4,8 +4,17 @@ use std::sync::Arc;
 
 use super::compose::Stop;
 use super::join::{self, Part, Rect};
+use super::join_grid::{self, Layout};
 use crate::io::decode::Scan;
 use crate::model::piece::{Crop, Piece};
+
+/// The blocks of scan `i` (read from its file) for the join, and the size of the file.
+fn part(pieces: &[(Piece, Arc<Scan>)], i: usize) -> Result<(Part<'_>, usize), Stop> {
+    let scan = &pieces[i].1;
+    let bytes = scan.source.as_ref().map_or(&[][..], |f| f.bytes.as_slice());
+    let coeffs = join::read(bytes).map_err(Stop::Failed)?;
+    Ok((Part { coeffs, w: scan.w, h: scan.h, pixels: &scan.data, channels: usize::from(scan.channels) }, bytes.len()))
+}
 
 /// A joined file and the sentence for the status line.
 pub struct Joined {
@@ -62,19 +71,37 @@ pub fn run(pieces: &[(Piece, Arc<Scan>)], say: &dyn Fn(String)) -> Result<Option
     }
 
     let rects: Vec<Rect> = pieces.iter().map(|(p, s)| Rect { x: p.x, y: p.y, w: s.w, h: s.h }).collect();
-    let (axis, order) = join::line_up(&rects).map_err(Stop::Failed)?;
+    let layout = join_grid::layout(&rects).map_err(Stop::Failed)?;
     say("Joining the JPEG blocks\u{2026}".to_string());
-    let mut parts = Vec::with_capacity(order.len());
-    let mut names = Vec::with_capacity(order.len());
     let mut files = 0usize;
-    for &i in &order {
-        let (p, scan) = &pieces[i];
-        let bytes = scan.source.as_ref().map_or(&[][..], |f| f.bytes.as_slice());
-        files += bytes.len();
-        parts.push(Part { coeffs: join::read(bytes).map_err(Stop::Failed)?, w: scan.w, h: scan.h, pixels: &scan.data, channels: usize::from(scan.channels) });
-        names.push(name(p));
-    }
-    let (data, report) = join::join(&parts, axis).map_err(Stop::Failed)?;
-    let text = format!("{} Files together {} MB.", join::sentence(&report, &names), mb(files));
-    Ok(Some(Joined { data, text, w: report.w, h: report.h }))
+    let (data, sentence, w, h) = match layout {
+        Layout::Line(axis, order) => {
+            let mut parts = Vec::with_capacity(order.len());
+            let mut names = Vec::with_capacity(order.len());
+            for &i in &order {
+                let (one, len) = part(pieces, i)?;
+                files += len;
+                parts.push(one);
+                names.push(name(&pieces[i].0));
+            }
+            let (data, report) = join::join(&parts, axis).map_err(Stop::Failed)?;
+            (data, join::sentence(&report, &names), report.w, report.h)
+        }
+        Layout::Grid(rows) => {
+            let mut grid = Vec::with_capacity(rows.len());
+            for row in &rows {
+                let mut parts = Vec::with_capacity(row.len());
+                for &i in row {
+                    let (one, len) = part(pieces, i)?;
+                    files += len;
+                    parts.push(one);
+                }
+                grid.push(parts);
+            }
+            let (data, report) = join_grid::join_grid(&grid).map_err(Stop::Failed)?;
+            (data, join_grid::sentence(&report), report.w, report.h)
+        }
+    };
+    let text = format!("{sentence} Files together {} MB.", mb(files));
+    Ok(Some(Joined { data, text, w, h }))
 }
