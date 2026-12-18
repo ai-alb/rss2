@@ -25,6 +25,9 @@ const QUIET: Duration = Duration::from_millis(250);
 const PAD: f64 = 0.08;
 /// Most pixels of one render (html 3e6).
 const MAX_AREA: f64 = 3e6;
+/// Most pixels of the `Blur check` picture: it covers the whole canvas at one fixed scale, so the red and green
+/// do not change with zoom or pan.
+const TINT_AREA: f64 = 12e6;
 /// Longest side of one render: the texture of it must fit the card.
 const MAX_SIDE: f64 = 8192.0;
 
@@ -133,7 +136,8 @@ impl Fin {
         let Some(bounds) = sheet.canvas() else {
             return;
         };
-        let key = (self.now, view_signature(view, stage));
+        // the Blur check picture does not depend on the view: zoom and pan keep it
+        let key = (self.now, if tint { 0 } else { view_signature(view, stage) });
         if self.asked == Some(key) {
             return;
         }
@@ -199,18 +203,20 @@ impl Fin {
         let (vx0, vy0) = view.to_sheet(0.0, 0.0);
         let (vx1, vy1) = view.to_sheet(sw, sh);
         let (pad_x, pad_y) = (sw / view.s * PAD, sh / view.s * PAD);
-        let x0 = b.min_x.max(vx0 - pad_x);
-        let y0 = b.min_y.max(vy0 - pad_y);
-        let x1 = b.max_x.min(vx1 + pad_x);
-        let y1 = b.max_y.min(vy1 + pad_y);
+        let (x0, y0, x1, y1) = if tint {
+            (b.min_x, b.min_y, b.max_x, b.max_y)
+        } else {
+            (b.min_x.max(vx0 - pad_x), b.min_y.max(vy0 - pad_y), b.max_x.min(vx1 + pad_x), b.max_y.min(vy1 + pad_y))
+        };
         // nothing of the pieces in view
         if !(x1 - x0 >= 1.0 && y1 - y0 >= 1.0) {
             return;
         }
-        let mut k = view.pixels(ppp).min(1.0);
+        let mut k = if tint { 1.0 } else { view.pixels(ppp).min(1.0) };
         let area = (x1 - x0) * (y1 - y0) * k * k;
-        if area > MAX_AREA {
-            k *= (MAX_AREA / area).sqrt();
+        let cap = if tint { TINT_AREA } else { MAX_AREA };
+        if area > cap {
+            k *= (cap / area).sqrt();
         }
         let long = (x1 - x0).max(y1 - y0) * k;
         if long > MAX_SIDE {
