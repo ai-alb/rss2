@@ -163,7 +163,7 @@ fn run(pieces: &[(Piece, Arc<Scan>)], plan: &Plan, s: &Settings, cancel: &Atomic
 pub fn signature(sheet: &Sheet, s: &Settings, plan: &Plan) -> u64 {
     let round = |v: f64, m: f64| (v * m).round() as i64;
     let mut h = DefaultHasher::new();
-    (plan.w, plan.h, s.gray, s.seam == Seam::Blend, s.blur, round(s.blend_px, 100.0), s.level, round(s.level_pct, 100.0)).hash(&mut h);
+    (plan.w, plan.h, s.gray, s.seam == Seam::Blend, blur::enabled(s), round(s.blend_px, 100.0), s.level, round(s.level_pct, 100.0)).hash(&mut h);
     (s.clean && !s.gray, s.clean_colours, round(s.clean_boost, 100.0)).hash(&mut h);
     for p in sheet.pieces.iter().filter(|p| p.visible) {
         let image = sheet.images.get(&p.id).map_or(0, |a| Arc::as_ptr(a) as usize);

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::gpu::{self, Gpu};
 use super::gray::Cache;
 use super::search::{self, Anchor, Candidate, Window};
-use super::{long_side, polish, Params, Pose};
+use super::{long_side, polish, Params, Pose, THIN_FULL_SHARE, THIN_MIN_SHARE};
 use crate::seams;
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
@@ -67,12 +67,14 @@ struct Level {
     step: f64,
 }
 
-fn levels(longest: f64, range: f64, tilt: f64) -> Vec<Level> {
+fn levels(longest: f64, range: f64, tilt: f64, thin: bool) -> Vec<Level> {
     let f = |side: f64| (side / longest).min(1.0);
     let wide = tilt > 2.5;
+    // a strip of a few millimetres is only a pixel or two wide on the 256 px first pass: thin mode starts finer
+    let (first, cap) = if thin { (1800.0, 80_000) } else { (256.0, 12_000) };
     let mut list = vec![Level {
-        f: f(256.0),
-        cap: 12_000,
+        f: f(first),
+        cap,
         window: range * longest,
         tilt: if wide { tilt } else { 0.0 },
         step: if wide { (tilt / 2.0).max(2.0) } else { 0.0 },
@@ -142,6 +144,8 @@ impl Run<'_> {
             return Err(nothing());
         }
         let angles = search::angle_list(level.tilt, level.step);
+        // what share of the piece the overlap must hold, and from where it counts fully
+        let share = if self.params.thin { (THIN_MIN_SHARE, THIN_FULL_SHARE) } else { (0.015, 0.06) };
         let window = Window {
             samples: &samples,
             anchors: &anchors,
@@ -149,8 +153,8 @@ impl Run<'_> {
             window,
             step,
             angles: &angles,
-            min_n: 0.015 * samples.piece_n,
-            ref_n: 0.06 * samples.piece_n,
+            min_n: share.0 * samples.piece_n,
+            ref_n: share.1 * samples.piece_n,
         };
         self.run_search(&window, grid)
     }
@@ -189,7 +193,7 @@ impl Run<'_> {
     fn search(&mut self, b: &Piece, anchors: &[Piece], label: &str, refine: bool, fast: bool) -> Result<Found, Fail> {
         let longest = anchors.iter().map(long_side).fold(long_side(b), f64::max);
         let tilt = if self.params.rotate { self.params.max_tilt.max(0.0) } else { 0.0 };
-        let list = levels(longest, self.params.range, tilt);
+        let list = levels(longest, self.params.reach(), tilt, self.params.thin);
         let none = || Fail::Why("no usable overlap in the search range (or the overlap is blank)".to_string());
         let start = Pose { x: b.x, y: b.y, th: b.rot.to_radians() };
         let fast = fast && list.len() > 1;

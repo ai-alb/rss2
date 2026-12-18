@@ -466,6 +466,10 @@ impl eframe::App for App {
             self.sidebar.export = crate::export::plan::Settings::new();
             self.sidebar.export.name = name;
             self.sidebar.align = crate::align::Params::default();
+            // back in the normal mode: the thin overlap number would be far too small there
+            if self.sheet.overlap <= crate::align::THIN_MAX {
+                self.sheet.overlap = 10.0;
+            }
             self.dpi_from_scans();
         }
         // a slider drag changes the value every frame: write when the pointer is up

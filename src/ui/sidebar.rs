@@ -5,7 +5,7 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, RichText, Sense, 
 use super::gridmap::{Click, GridMap};
 use super::piece::{self, PieceAction};
 use super::{align_card, export_card, glyph, theme, whole_card};
-use crate::align::Params;
+use crate::align::{Params, THIN_MAX, THIN_START};
 use crate::export::plan::Settings;
 use crate::model::sheet::Sheet;
 
@@ -137,6 +137,11 @@ impl Sidebar {
     /// Returns what was asked for this frame.
     pub fn show(&mut self, ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look) -> Option<Action> {
         let mut action = None;
+        // thin overlap mode: the Export card needs to know; the overlap field holds 0 to 5 % there (also at start-up)
+        self.export.thin = self.align.thin;
+        if self.align.thin && sheet.overlap > THIN_MAX {
+            sheet.overlap = THIN_START;
+        }
         // cells not drawn this frame (card closed, scrolled away) take no drops
         self.map.forget_cells();
         let frame = egui::Frame::new().fill(theme::SURF).inner_margin(PADDING);
@@ -172,7 +177,7 @@ impl Sidebar {
                             lock(ui);
                         }
                         if i == 0 {
-                            scans_body(ui, &mut self.map, sheet, look, &mut action);
+                            scans_body(ui, &mut self.map, sheet, look, &mut self.align, &mut action);
                         } else if i == 1 {
                             align_card::body(ui, &mut self.align, sheet, look.keys, &mut action);
                         } else if i == 2 {
@@ -259,9 +264,10 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card, meta: &str, body: impl FnOnce(&
 }
 
 /// Html lines 203-218.
-fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Look, action: &mut Option<Action>) {
+fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Look, params: &mut Params, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    add_row(ui, sheet, action);
+    mode_row(ui, params, sheet);
+    add_row(ui, sheet, params.thin, action);
     match map.show(ui, sheet, look.drag) {
         Some(Click::Piece(id)) => sheet.sel = Some(id),
         Some(Click::Empty(row, col)) => *action = Some(Action::AddOne(row, col)),
@@ -270,8 +276,29 @@ fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Lo
     reset_row(ui, action);
 }
 
-/// "Add scans…" and the rough overlap field: two equal columns, bottoms level, 34 px controls.
-fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, action: &mut Option<Action>) {
+/// The mode switch (design D54): `Overlap` (1 to 2 cm or more) or `Thin overlap` (a few millimetres at most).
+/// The overlap number means something else in each, so it changes to a fitting value with the mode.
+fn mode_row(ui: &mut egui::Ui, params: &mut Params, sheet: &mut Sheet) {
+    let row = piece::columns(ui, 2);
+    let tip = "Pieces overlap by 1 to 2 cm or more (survey plans, documents). Auto-Fix finds the neighbours of each piece by its edges, in any order and any turn.";
+    if piece::button(ui, row[0], None, "Overlap", !params.thin, tip) && params.thin {
+        params.thin = false;
+        if sheet.overlap <= THIN_MAX {
+            sheet.overlap = 10.0;
+        }
+    }
+    let tip = "Pieces overlap by a few millimetres at most (scans from the internet). Pieces go where the grid puts them, so add them in order; the aligner then matches the thin strip. Set Overlap % to about what the strip is.";
+    if piece::button(ui, row[1], None, "Thin overlap", params.thin, tip) && !params.thin {
+        params.thin = true;
+        if sheet.overlap > THIN_MAX {
+            sheet.overlap = THIN_START;
+        }
+    }
+}
+
+/// "Add scans…" and the rough overlap field: two equal columns, bottoms level, 34 px controls. `thin`: the
+/// field is "Overlap %", 0 to 5 with one decimal.
+fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, thin: bool, action: &mut Option<Action>) {
     const CONTROL: f32 = 34.0;
     const LABEL: f32 = 15.0;
     const GAP: f32 = 8.0;
@@ -284,11 +311,16 @@ fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, action: &mut Option<Action>) {
         *action = Some(Action::AddMany);
     }
     let left = row.left() + half + GAP;
-    ui.painter().text(pos2(left, row.top() + LABEL / 2.0), Align2::LEFT_CENTER, "Rough overlap %", theme::regular(10.36), theme::MUTED);
+    ui.painter().text(pos2(left, row.top() + LABEL / 2.0), Align2::LEFT_CENTER, if thin { "Overlap %" } else { "Rough overlap %" }, theme::regular(10.36), theme::MUTED);
     let field = Rect::from_min_size(pos2(left, top), vec2(half, CONTROL));
     ui.scope(|ui| {
         field_style(ui);
-        ui.put(field, egui::DragValue::new(&mut sheet.overlap).range(0.0..=60.0).fixed_decimals(0).speed(0.2));
+        let drag = if thin {
+            egui::DragValue::new(&mut sheet.overlap).range(0.0..=THIN_MAX).fixed_decimals(1).speed(0.02)
+        } else {
+            egui::DragValue::new(&mut sheet.overlap).range(0.0..=60.0).fixed_decimals(0).speed(0.2)
+        };
+        ui.put(field, drag);
     });
 }
 

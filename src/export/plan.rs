@@ -35,6 +35,8 @@ pub struct Settings {
     pub seam: Seam,
     /// Blend only: where one piece is clearly sharper in an overlap, the seam moves toward it (`blur.rs`).
     pub blur: bool,
+    /// Thin overlap mode is on (copied from the Align settings each frame, not saved): no sharpness check.
+    pub thin: bool,
     /// Width of the soft blend in output pixels at 100 %.
     pub blend_px: f64,
     /// Resolution written into the file.
@@ -75,6 +77,7 @@ impl Settings {
             name: "stitched-plan".to_string(),
             seam: Seam::Blend,
             blur: true,
+            thin: false,
             blend_px: 40.0,
             dpi: DPI,
             dpi_typed: false,

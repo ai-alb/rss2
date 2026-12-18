@@ -198,7 +198,7 @@ fn report(p: &mut Piece, result: Result<Found, Fail>, send: &dyn Fn(Event)) -> R
 }
 
 fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
-    let anchors = near_anchors(&piece, others, run.params.range);
+    let anchors = near_anchors(&piece, others, run.params.reach());
     let name = label(&piece);
     let result = run.align(&piece, &anchors, &name, false);
     if report(&mut piece, result, send)? && !anchors.is_empty() {
@@ -224,7 +224,7 @@ fn fit_seams(run: &mut Run, list: &mut [Piece], only: Option<usize>, send: &dyn 
 /// Html `runAutoAll` (4554) and "Auto-Fix selected" (4549): arrange first, then align from there.
 fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize, f64), align: bool, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
     let began = Instant::now();
-    let done = match arrange::run(pieces, run.images, targets, align, grid, run.cancel, run.say) {
+    let done = match arrange::run(pieces, run.images, targets, align, grid, run.params.thin, run.cancel, run.say) {
         Ok(done) => done,
         Err(Stop::Cancelled) => return Err(Cancelled),
         Err(Stop::Why(why)) => {
@@ -301,7 +301,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], auto: bool, send:
             }
         }
         let mut piece = pieces.remove(at);
-        let anchors = near_anchors(&piece, &done, run.params.range);
+        let anchors = near_anchors(&piece, &done, run.params.reach());
         let name = label(&piece);
         let fast = auto && run.params.fast_start && matched.contains(&piece.id);
         let result = if fast { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
@@ -340,7 +340,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], auto: bool, send:
 fn refine(run: &mut Run, done: &mut [Piece], min: usize, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
     for i in 1..done.len() {
         let others: Vec<Piece> = done.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| p.clone()).collect();
-        let anchors = near_anchors(&done[i], &others, run.params.range);
+        let anchors = near_anchors(&done[i], &others, run.params.reach());
         if anchors.len() < min {
             continue;
         }

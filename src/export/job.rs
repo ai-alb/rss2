@@ -141,7 +141,7 @@ fn export(
     let started = Instant::now();
     let (rgb, blur_text) = {
         let mut layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, &say)?;
-        if s.blur && s.seam == Seam::Blend && layers.len() > 1 {
+        if blur::enabled(s) && layers.len() > 1 {
             say("Checking sharpness of the overlaps\u{2026}".to_string());
         }
         let names: Vec<String> = pieces.iter().map(|(p, _)| format!("R{}C{}", p.row + 1, p.col + 1)).collect();

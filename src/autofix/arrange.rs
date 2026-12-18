@@ -48,13 +48,16 @@ pub(super) fn quarter(p: &Piece) -> u32 {
 }
 
 /// `targets` are fixed up, the other visible pieces are what they are matched against. `whole`: all
-/// pieces, with the alignment to follow (untouched ones go back on the grid).
+/// pieces, with the alignment to follow (untouched ones go back on the grid). `thin`: pieces overlap by a
+/// few millimetres at most (design D54), no edge match.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     mut pieces: Vec<Piece>,
     images: &HashMap<u32, Arc<Scan>>,
     targets: &[u32],
     whole: bool,
     (mut rows, mut cols, overlap): (usize, usize, f64),
+    thin: bool,
     cancel: &AtomicBool,
     say: &dyn Fn(String),
 ) -> Result<Arranged, Stop> {
@@ -109,7 +112,9 @@ pub fn run(
         })
         .collect();
     let matching = |a: usize, b: usize| say(format!("Matching {} with {}\u{2026}", label(&pieces[owner[a]]), label(&pieces[owner[b]])));
-    let solution = if nodes.len() > 1 { Some(solve(&nodes, scale, cancel, &matching).ok_or(Stop::Cancelled)?) } else { None };
+    // thin overlap (design D54): a strip of a few millimetres is a pixel or two on a 256 px match map, so no edge
+    // match is tried; each piece keeps its quarter turn unless its own ink says otherwise, and the grid places it
+    let solution = if nodes.len() > 1 && !thin { Some(solve(&nodes, scale, cancel, &matching).ok_or(Stop::Cancelled)?) } else { None };
     let solved = began.elapsed();
 
     let untouched: Vec<bool> = pieces
