@@ -83,8 +83,8 @@ fn hud_text(canvas: &Canvas, sheet: &Sheet, settings: &crate::export::plan::Sett
     if canvas.mode == Mode::Blur {
         if canvas.cropping || canvas.framing {
             text.push_str(" \u{b7} blur check is off while cropping");
-        } else if settings.thin {
-            text.push_str(" \u{b7} blur check is not used in thin overlap mode");
+        } else if settings.butt {
+            text.push_str(" \u{b7} blur check is not used in side by side mode");
         } else if !crate::export::blur::enabled(settings) {
             text.push_str(" \u{b7} blur check needs the Blend seam and \"Use the sharper scan in overlaps\" (Export, More)");
         } else if canvas.fin.busy {

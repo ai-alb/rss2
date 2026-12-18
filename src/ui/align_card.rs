@@ -58,15 +58,9 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap
         super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
         let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
         super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
-        // thin overlap mode: the search window is fixed and small, so only the tilt is asked (design D54)
-        let tilt = if params.thin {
-            labelled(ui, &["Max tilt (\u{b0})"])[0]
-        } else {
-            let two = labelled(ui, &["Search range", "Max tilt (\u{b0})"]);
-            choose(ui, two[0], "align-range", &mut params.range, &RANGES);
-            two[1]
-        };
-        if let Some(v) = number_with(ui, tilt, params.max_tilt, 1, 0.1, Wheel::Step(0.5)) {
+        let two = labelled(ui, &["Search range", "Max tilt (\u{b0})"]);
+        choose(ui, two[0], "align-range", &mut params.range, &RANGES);
+        if let Some(v) = number_with(ui, two[1], params.max_tilt, 1, 0.1, Wheel::Step(0.5)) {
             params.max_tilt = v.clamp(0.0, 10.0);
         }
         let tip = "After adding scans, automatically arrange, rotate and align them.";

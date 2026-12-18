@@ -196,10 +196,9 @@ pub fn apply(layers: &mut [Layer], w: usize, h: usize, blend: f64, sc: f64, canc
     Some(Report { count, tx, flagged })
 }
 
-/// The settings ask for the check: blend seam and the Export checkbox on, thin overlap mode off (the strips
-/// are too narrow to compare).
+/// The settings ask for the check: blend seam and the Export checkbox on.
 pub fn enabled(s: &Settings) -> bool {
-    s.blur && !s.thin && s.seam == Seam::Blend
+    s.blur && s.seam == Seam::Blend
 }
 
 /// `apply` when the settings ask for it (blend seam, check on); `plan_w` x `plan_h` is the output.

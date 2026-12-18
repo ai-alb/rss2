@@ -35,8 +35,8 @@ pub struct Settings {
     pub seam: Seam,
     /// Blend only: where one piece is clearly sharper in an overlap, the seam moves toward it (`blur.rs`).
     pub blur: bool,
-    /// Thin overlap mode is on (copied from the Align settings each frame, not saved): no sharpness check.
-    pub thin: bool,
+    /// Side by side mode is on (copied from the Align settings each frame, not saved): see `effective`.
+    pub butt: bool,
     /// Width of the soft blend in output pixels at 100 %.
     pub blend_px: f64,
     /// Resolution written into the file.
@@ -59,7 +59,21 @@ pub struct Settings {
 impl Settings {
     /// Clean scan noise applies to PNG output in colour only (html `syncExportUI` 1005-1014).
     pub fn clean_applies(&self) -> bool {
-        self.format != Format::Jpeg && !self.gray
+        self.format != Format::Jpeg && !self.gray && !self.butt
+    }
+
+    /// The settings the export, the size estimate and the final look work with. Side by side (design D56): the
+    /// scans' pixels are copied as they are, so no levelling, no clean palette, no sharpness check, no blend (the
+    /// top piece wins). The Export card keeps what the user set for the Overlap mode.
+    pub fn effective(&self) -> Settings {
+        let mut s = self.clone();
+        if s.butt {
+            s.level = false;
+            s.clean = false;
+            s.blur = false;
+            s.seam = Seam::Top;
+        }
+        s
     }
 
     /// Fills the DPI field from the scans (`None`: they state none), unless it was set by hand.
@@ -77,7 +91,7 @@ impl Settings {
             name: "stitched-plan".to_string(),
             seam: Seam::Blend,
             blur: true,
-            thin: false,
+            butt: false,
             blend_px: 40.0,
             dpi: DPI,
             dpi_typed: false,

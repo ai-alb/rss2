@@ -177,7 +177,7 @@ impl App {
             self.say("Load at least one scan.", Tone::Plain);
             return;
         };
-        let settings = self.sidebar.export.clone();
+        let settings = self.sidebar.export.effective();
         let plan = Plan::new(bounds, settings.scale);
         if plan.too_large() {
             self.say(format!("The output would be {:.0} MP, too large. Pick a smaller output size.", plan.pixels() as f64 / 1e6), Tone::Bad);
@@ -220,7 +220,8 @@ impl App {
 
     /// The Estimate sizes button and its lines for this frame.
     fn estimate_view(&self) -> EstimateView {
-        let settings = &self.sidebar.export;
+        let effective = self.sidebar.export.effective();
+        let settings = &effective;
         let blocked = self.estimate_blocked();
         let mut rows = Vec::new();
         let mut notes = Vec::new();
@@ -247,7 +248,7 @@ impl App {
         let Some(bounds) = self.sheet.canvas() else {
             return;
         };
-        let settings = self.sidebar.export.clone();
+        let settings = self.sidebar.export.effective();
         let plan = Plan::new(bounds, settings.scale);
         let pieces: Vec<(Piece, Arc<Scan>)> =
             self.sheet.pieces.iter().filter(|p| p.visible).filter_map(|p| Some((p.clone(), Arc::clone(self.sheet.images.get(&p.id)?)))).collect();
@@ -470,7 +471,7 @@ impl eframe::App for App {
         let free = !self.confirming && working.is_none() && !capturing;
         let dropping = hovering && working.is_none() && !self.loader.busy();
         self.help.settings_changed = self.saver.changed();
-        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help, working.as_deref(), &mut self.keys, &mut self.side_hidden);
+        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export.effective(), dropping, &mut self.help, working.as_deref(), &mut self.keys, &mut self.side_hidden);
         if stop {
             // only one of the two runs; a flag set on the idle one is cleared at its next start
             self.aligner.cancel();
@@ -485,8 +486,8 @@ impl eframe::App for App {
             self.sidebar.export = crate::export::plan::Settings::new();
             self.sidebar.export.name = name;
             self.sidebar.align = crate::align::Params::default();
-            // back in the normal mode: the thin overlap number would be far too small there
-            if self.sheet.overlap <= crate::align::THIN_MAX {
+            // back in the Overlap mode: side by side holds the number at 0
+            if self.sheet.overlap == 0.0 {
                 self.sheet.overlap = 10.0;
             }
             self.dpi_from_scans();

@@ -101,9 +101,6 @@ pub fn to_text(s: &Settings, p: &Params) -> String {
     if p.gpu != dp.gpu {
         push(&mut t, "gpu", p.gpu);
     }
-    if p.thin != dp.thin {
-        push(&mut t, "thin", p.thin);
-    }
     if p.butt != dp.butt {
         push(&mut t, "butt", p.butt);
     }
@@ -183,7 +180,6 @@ pub fn apply(text: &str, s: &mut Settings, p: &mut Params) {
             "fast_start" => p.fast_start = flag(&v).unwrap_or(p.fast_start),
             "global" => p.global = flag(&v).unwrap_or(p.global),
             "gpu" => p.gpu = flag(&v).unwrap_or(p.gpu),
-            "thin" => p.thin = flag(&v).unwrap_or(p.thin),
             "butt" => p.butt = flag(&v).unwrap_or(p.butt),
             _ => {}
         }

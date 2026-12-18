@@ -48,8 +48,8 @@ pub(super) fn quarter(p: &Piece) -> u32 {
 }
 
 /// `targets` are fixed up, the other visible pieces are what they are matched against. `whole`: all
-/// pieces, with the alignment to follow (untouched ones go back on the grid). `thin`: pieces overlap by a
-/// few millimetres at most (design D54), no edge match.
+/// pieces, with the alignment to follow (untouched ones go back on the grid). `butt`: Side by side mode (design
+/// D55), no edge match.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     mut pieces: Vec<Piece>,
@@ -57,7 +57,7 @@ pub fn run(
     targets: &[u32],
     whole: bool,
     (mut rows, mut cols, overlap): (usize, usize, f64),
-    thin: bool,
+    butt: bool,
     cancel: &AtomicBool,
     say: &dyn Fn(String),
 ) -> Result<Arranged, Stop> {
@@ -112,9 +112,9 @@ pub fn run(
         })
         .collect();
     let matching = |a: usize, b: usize| say(format!("Matching {} with {}\u{2026}", label(&pieces[owner[a]]), label(&pieces[owner[b]])));
-    // thin overlap (design D54): a strip of a few millimetres is a pixel or two on a 256 px match map, so no edge
-    // match is tried; each piece keeps its quarter turn unless its own ink says otherwise, and the grid places it
-    let solution = if nodes.len() > 1 && !thin { Some(solve(&nodes, scale, cancel, &matching).ok_or(Stop::Cancelled)?) } else { None };
+    // side by side (design D55): nothing overlaps, so no edge match is tried; each piece keeps its quarter turn
+    // and the grid places it
+    let solution = if nodes.len() > 1 && !butt { Some(solve(&nodes, scale, cancel, &matching).ok_or(Stop::Cancelled)?) } else { None };
     let solved = began.elapsed();
 
     let untouched: Vec<bool> = pieces
@@ -133,9 +133,9 @@ pub fn run(
         say(format!("Fixing {}\u{2026}", label(&pieces[owner[k]])));
         let theta = match solution.as_ref().and_then(|s| s.turns[k]) {
             Some(turn) => turn,
-            // thin overlap (design D54): scans from the internet lie upright and together; the ink guess turned a
-            // piece 180 degrees on the first click and back on the second, so each piece keeps its turn
-            None if thin => nodes[k].turn,
+            // side by side: scans from the internet lie upright; the ink guess turned a piece 180 degrees on the
+            // first click and back on the second, so each piece keeps its turn
+            None if butt => nodes[k].turn,
             None => {
                 // no match at all: the piece's own ink decides (html `afTheta`)
                 let (o, now) = (&nodes[k].orient, nodes[k].turn);

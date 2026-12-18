@@ -36,37 +36,14 @@ pub struct Params {
     pub global: bool,
     /// Run the position and tilt search and the seam work on the graphics card.
     pub gpu: bool,
-    /// Thin overlap mode (design D54): pieces overlap by a few millimetres at most. The matcher takes a
-    /// narrow strip, searches a small window and starts from the grid.
-    pub thin: bool,
-    /// Side by side mode (design D55), on top of `thin`: no matching at all, the pieces stay where the grid puts
-    /// them, touching. Only used together with `thin`.
+    /// Side by side mode (design D55, D56): no matching at all, the pieces stay where the grid puts them,
+    /// touching, and the export copies their pixels as they are.
     pub butt: bool,
-}
-
-/// Thin overlap mode: the largest "Overlap %" and the value it starts with.
-pub const THIN_MAX: f64 = 5.0;
-pub const THIN_START: f64 = 0.0;
-/// Thin overlap mode: search window, as a share of the longest side.
-pub const THIN_RANGE: f64 = 0.06;
-/// Thin overlap mode: the strip may hold this share of a piece (normal: 0.015), full weight from `THIN_FULL_SHARE`.
-pub const THIN_MIN_SHARE: f64 = 0.003;
-pub const THIN_FULL_SHARE: f64 = 0.01;
-
-impl Params {
-    /// How far the search goes, as a share of the longest side, in the mode that is on.
-    pub fn reach(&self) -> f64 {
-        if self.thin {
-            THIN_RANGE
-        } else {
-            self.range
-        }
-    }
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, straighten: true, reshape: true, fast_start: true, global: true, gpu: true, thin: false, butt: false }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, straighten: true, reshape: true, fast_start: true, global: true, gpu: true, butt: false }
     }
 }
 

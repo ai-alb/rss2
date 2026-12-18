@@ -39,9 +39,15 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
     let name = labelled(ui, &["File name"]);
     text_field(ui, name[0], &mut s.name);
 
+    if s.butt {
+        // side by side (design D56): the pixels go out as the scans have them
+        ui.label(RichText::new("Side by side: the scans are copied as they are. No levelling, no clean palette, no blending.").size(10.36).color(theme::MUTED));
+    }
     let tip = "Even out the paper tone between pieces so the white matches across seams.";
-    super::check::checkbox(ui, &mut s.level, "Level paper tone (match white across pieces)").on_hover_text(tip);
-    if s.level {
+    if !s.butt {
+        super::check::checkbox(ui, &mut s.level, "Level paper tone (match white across pieces)").on_hover_text(tip);
+    }
+    if s.level && !s.butt {
         // html `#lvlAmt`: 0 to 100 in steps of 5
         ui.label(RichText::new(format!("Level strength: {:.0} %", s.level_pct)).size(10.36).color(theme::MUTED));
         let tip = "How far the paper is pulled towards white. 100 % = fully levelled, 0 % = untouched.";
@@ -56,26 +62,31 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
     estimate_block(ui, est, action);
 
     sidebar::more(ui, "export more", |ui| {
-        let seam = labelled(ui, &["Seam"]);
-        let seams = [(Seam::Blend, "Blend in the middle of the overlap"), (Seam::Top, "Top piece wins (hard cut)")];
-        choose(ui, seam[0], "export-seam", &mut s.seam, &seams);
-        if s.seam == Seam::Blend {
-            // thin overlap mode: the strips are too narrow to compare, the check is off and its box is hidden
-            if !s.thin {
-                let tip = "Where one scan is clearly sharper than the other in an overlap, the seam moves toward the sharper scan, so a blurry part is replaced by the sharp copy. Equal sharpness changes nothing.";
-                super::check::checkbox(ui, &mut s.blur, "Use the sharper scan in overlaps").on_hover_text(tip);
-            }
-            let two = labelled(ui, &["Blend width (px)", "Scan DPI (metadata)"]);
-            if let Some(v) = number_with(ui, two[0], s.blend_px, 0, 1.0, Wheel::Step(5.0)) {
-                s.blend_px = v.clamp(0.0, 400.0);
-            }
-            if let Some(v) = number(ui, two[1], s.dpi, 0, 1.0) {
-                type_dpi(s, v);
-            }
-        } else {
+        if s.butt {
+            // no seam, no blur check, no blend: only the metadata
             let one = labelled(ui, &["Scan DPI (metadata)"]);
             if let Some(v) = number(ui, one[0], s.dpi, 0, 1.0) {
                 type_dpi(s, v);
+            }
+        } else {
+            let seam = labelled(ui, &["Seam"]);
+            let seams = [(Seam::Blend, "Blend in the middle of the overlap"), (Seam::Top, "Top piece wins (hard cut)")];
+            choose(ui, seam[0], "export-seam", &mut s.seam, &seams);
+            if s.seam == Seam::Blend {
+                let tip = "Where one scan is clearly sharper than the other in an overlap, the seam moves toward the sharper scan, so a blurry part is replaced by the sharp copy. Equal sharpness changes nothing.";
+                super::check::checkbox(ui, &mut s.blur, "Use the sharper scan in overlaps").on_hover_text(tip);
+                let two = labelled(ui, &["Blend width (px)", "Scan DPI (metadata)"]);
+                if let Some(v) = number_with(ui, two[0], s.blend_px, 0, 1.0, Wheel::Step(5.0)) {
+                    s.blend_px = v.clamp(0.0, 400.0);
+                }
+                if let Some(v) = number(ui, two[1], s.dpi, 0, 1.0) {
+                    type_dpi(s, v);
+                }
+            } else {
+                let one = labelled(ui, &["Scan DPI (metadata)"]);
+                if let Some(v) = number(ui, one[0], s.dpi, 0, 1.0) {
+                    type_dpi(s, v);
+                }
             }
         }
         if s.clean_applies() && s.clean {
