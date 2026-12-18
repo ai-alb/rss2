@@ -78,7 +78,7 @@ impl Run<'_> {
         (pieces[first].row, pieces[first].col) = cell_b;
         (pieces[second].row, pieces[second].col) = cell_a;
         for k in [first, second] {
-            let at = crate::model::grid::cell_centre(pieces, rows, cols, overlap, (pieces[k].row, pieces[k].col));
+            let at = crate::model::grid::corner_centre(pieces, rows, cols, overlap, &pieces[k]);
             let p = &mut pieces[k];
             (p.x, p.y) = at;
             p.laid = p.image_centre();
@@ -138,7 +138,7 @@ impl Run<'_> {
             (pieces[owner[s]].row, pieces[owner[s]].col) = *cell;
         }
         for &i in &owner {
-            let at = crate::model::grid::cell_centre(pieces, rows, cols, overlap, (pieces[i].row, pieces[i].col));
+            let at = crate::model::grid::corner_centre(pieces, rows, cols, overlap, &pieces[i]);
             let p = &mut pieces[i];
             (p.x, p.y) = at;
             p.laid = p.image_centre();

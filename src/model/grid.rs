@@ -79,6 +79,17 @@ pub fn cell_centre(pieces: &[Piece], rows: usize, cols: usize, overlap: f64, cel
     (axis(&widths, cell.1, step), axis(&heights, cell.0, step))
 }
 
+/// Centre of `piece` (one of `pieces`) in Side by side (design D64): the scan lies against the top left corner of
+/// its cell, so scans of unequal size in one row share the top edge and in one column the left edge. Equal sizes:
+/// the same as `cell_centre`.
+pub fn corner_centre(pieces: &[Piece], rows: usize, cols: usize, overlap: f64, piece: &Piece) -> (f64, f64) {
+    let (cx, cy) = cell_centre(pieces, rows, cols, overlap, (piece.row, piece.col));
+    let width = pieces.iter().filter(|q| q.col == piece.col).map(|q| q.extent().0).fold(0.0_f64, f64::max);
+    let height = pieces.iter().filter(|q| q.row == piece.row).map(|q| q.extent().1).fold(0.0_f64, f64::max);
+    let (w, h) = piece.extent();
+    (cx - width / 2.0 + w / 2.0, cy - height / 2.0 + h / 2.0)
+}
+
 /// Centre of entry `at` along one axis. Empty rows or columns count as the average of the others.
 fn axis(sizes: &[f64], at: usize, step: f64) -> f64 {
     let used: Vec<f64> = sizes.iter().copied().filter(|&v| v > 0.0).collect();

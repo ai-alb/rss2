@@ -180,7 +180,11 @@ pub fn run(
             // side by side (design D60): nothing is matched, so every piece goes back to its cell, also one
             // that was dragged away
             if untouched[i] || butt {
-                let at = grid::cell_centre(&pieces, rows, cols, overlap, (pieces[i].row, pieces[i].col));
+                let at = if butt {
+                    grid::corner_centre(&pieces, rows, cols, overlap, &pieces[i])
+                } else {
+                    grid::cell_centre(&pieces, rows, cols, overlap, (pieces[i].row, pieces[i].col))
+                };
                 let p = &mut pieces[i];
                 (p.x, p.y) = at;
                 p.laid = p.image_centre();

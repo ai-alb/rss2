@@ -468,9 +468,14 @@ impl eframe::App for App {
             self.sidebar.show(ui, &mut self.sheet, &look)
         };
         // side by side (design D58): the outlines would hide a gap between the scans, so they start off there
+        self.sheet.butt = self.sidebar.align.butt;
         if self.sidebar.align.butt != self.was_butt {
             self.was_butt = self.sidebar.align.butt;
             self.canvas.outlines = !self.was_butt;
+            // Side by side (design D64): scans on a grid flow into one row
+            if self.was_butt {
+                self.sheet.flow_line();
+            }
         }
         let working = self.working();
         let free = working.is_none() && !capturing;

@@ -38,6 +38,9 @@ pub struct Sheet {
     pub cols: usize,
     /// Overlap in percent that the grid layout assumes between neighbours.
     pub overlap: f64,
+    /// Side by side mode (set by the app each frame, not part of undo): scans lie against the top left corner of
+    /// their cell, new scans flow into one line (design D64).
+    pub butt: bool,
     /// The selected piece.
     pub sel: Option<u32>,
     /// The whole layout was turned 180 degrees.
@@ -62,6 +65,7 @@ impl Sheet {
             rows: 1,
             cols: 2,
             overlap: 10.0,
+            butt: false,
             sel: None,
             turned: false,
             frame: Frame::default(),
@@ -143,12 +147,54 @@ impl Sheet {
             if !self.pieces[i].visible {
                 continue;
             }
-            let at = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (self.pieces[i].row, self.pieces[i].col));
+            let at = self.home(i);
             let p = &mut self.pieces[i];
             (p.x, p.y) = at;
             p.laid = p.image_centre();
             p.warn = false;
         }
+    }
+
+    /// Where the grid layout puts piece `i`: the middle of its cell, in Side by side its top left corner (design D64).
+    fn home(&self, i: usize) -> (f64, f64) {
+        let p = &self.pieces[i];
+        if self.butt {
+            grid::corner_centre(&self.pieces, self.rows, self.cols, self.overlap, p)
+        } else {
+            grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (p.row, p.col))
+        }
+    }
+
+    /// Side by side (design D64): `Some(true)` when the scans lie on one row (or there are none), `Some(false)` when
+    /// they lie on one column, `None` when they form a grid.
+    fn line_axis(&self) -> Option<bool> {
+        let Some(first) = self.pieces.first() else {
+            return Some(true);
+        };
+        if self.pieces.iter().all(|p| p.row == first.row) {
+            Some(true)
+        } else if self.pieces.iter().all(|p| p.col == first.col) {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// Side by side was switched on (design D64): scans that lie on a grid flow into one row, in cell order, touching.
+    /// A row or a column stays as it is. One undo step.
+    pub fn flow_line(&mut self) {
+        if self.pieces.len() < 2 || self.line_axis().is_some() {
+            return;
+        }
+        self.remember("side by side");
+        let mut order: Vec<usize> = (0..self.pieces.len()).collect();
+        order.sort_by_key(|&i| (self.pieces[i].row, self.pieces[i].col));
+        for (k, &i) in order.iter().enumerate() {
+            self.pieces[i].row = 0;
+            self.pieces[i].col = k;
+        }
+        (self.rows, self.cols) = grid::compact(&mut self.pieces);
+        self.place_all();
     }
 
     /// Side by side (design D61, D63): after a drag the piece takes the place nearest to where it lies (`snap.rs`):
@@ -316,6 +362,19 @@ impl Sheet {
         self.remember("add scans");
         // an empty row or column is gone before the new scans take the free cells (design D63)
         (self.rows, self.cols) = grid::compact(&mut self.pieces);
+        // Side by side (design D64): the new scans follow the row (or column) the scans lie on, touching
+        if let (true, Some(along_row)) = (self.butt, self.line_axis()) {
+            let have = self.pieces.len();
+            for (k, (name, scan)) in scans.into_iter().take(take).enumerate() {
+                let (row, col) = if along_row { (0, have + k) } else { (have + k, 0) };
+                self.rows = self.rows.max(row + 1);
+                self.cols = self.cols.max(col + 1);
+                self.place(name, scan, row, col);
+            }
+            (self.rows, self.cols) = grid::compact(&mut self.pieces);
+            self.place_all();
+            return skipped;
+        }
         let (rows, cols) = grid::grown(self.pieces.len() + take, self.rows, self.cols);
         self.rows = rows;
         self.cols = cols;
@@ -373,7 +432,7 @@ impl Sheet {
         self.next_id += 1;
         self.pieces.push(Piece::new(id, name, scan.w, scan.h, row, col));
         // the piece counts in its own column width and row height, so it goes in first
-        let (x, y) = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (row, col));
+        let (x, y) = self.home(self.pieces.len() - 1);
         if let Some(p) = self.pieces.last_mut() {
             p.x = x;
             p.y = y;
@@ -391,8 +450,7 @@ impl Sheet {
         }
         self.remember("reset layout");
         for i in 0..self.pieces.len() {
-            let cell = (self.pieces[i].row, self.pieces[i].col);
-            let at = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, cell);
+            let at = self.home(i);
             let p = &mut self.pieces[i];
             (p.x, p.y) = at;
             p.laid = p.image_centre();
