@@ -124,6 +124,11 @@ impl Sidebar {
         }
     }
 
+    /// The sidebar is not drawn: its grid cells take no drops.
+    pub fn forget_cells(&mut self) {
+        self.map.forget_cells();
+    }
+
     /// The grid cell (row, column) at a window position, as last drawn.
     pub fn cell_at(&self, pos: egui::Pos2) -> Option<(usize, usize)> {
         self.map.cell_at(pos)

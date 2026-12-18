@@ -14,8 +14,9 @@ const RADIUS: f32 = 16.0;
 /// Shows the stage. `dropping`: files are dragged over the window, show the overlay (html `#drop`, 141, 1052-1066).
 /// Returns true when the drop card was clicked, and true when the running job's Cancel was. `working`:
 /// what that job is doing, shows the busy overlay. `enabled` is false while a question is open or a job runs.
+/// `hidden`: the sidebar is not shown; the toolbar button flips it.
 /// `settings` are the Export card's, the Final look follows them. `map` holds the keys, the Help window changes them.
-pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut super::help::State, working: Option<&str>, map: &mut KeyMap) -> (bool, bool) {
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut super::help::State, working: Option<&str>, map: &mut KeyMap, hidden: &mut bool) -> (bool, bool) {
     let mut clicked = false;
     let mut stop = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
@@ -35,7 +36,10 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
         }
         let (w, h) = (f64::from(area.width()), f64::from(area.height()));
         let fit_tip = format!("Fit the whole layout in the window ({}).", crate::keys::label(map.get(crate::keys::Act::Fit)));
-        match toolbar::show(ui.ctx(), area, &mut canvas.mode, &mut canvas.outlines, working.is_some(), &fit_tip) {
+        let side_key = crate::keys::label(map.get(crate::keys::Act::Sidebar));
+        let side_tip = format!("{} the sidebar ({side_key}).", if *hidden { "Show" } else { "Hide" });
+        match toolbar::show(ui.ctx(), area, &mut canvas.mode, &mut canvas.outlines, working.is_some(), &fit_tip, (!*hidden, &side_tip)) {
+            Some(toolbar::Tool::Sidebar) => *hidden = !*hidden,
             Some(toolbar::Tool::Fit) => canvas.fit(sheet, area, ppp),
             Some(toolbar::Tool::ZoomOut) => canvas.view.zoom_at(w / 2.0, h / 2.0, 0.8, ppp),
             Some(toolbar::Tool::ZoomIn) => canvas.view.zoom_at(w / 2.0, h / 2.0, 1.25, ppp),

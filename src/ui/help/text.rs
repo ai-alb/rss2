@@ -56,6 +56,7 @@ pub fn keyboard(map: &KeyMap) -> Vec<Row> {
         row(vec![act(map, Act::Prev), act(map, Act::Next)], "previous / next piece"),
         row(vec![act(map, Act::Pan), Cap::Sep("+"), key("Drag")], "pan the canvas (hold the key)"),
         row(vec![act(map, Act::Fit)], "fit to window"),
+        row(vec![act(map, Act::Sidebar)], "show or hide the sidebar"),
         row(vec![act(map, Act::Crop)], "crop the selected piece with the mouse"),
         row(vec![key("Ctrl"), Cap::Sep("+"), act(map, Act::Undo)], "undo last change"),
         row(
@@ -69,7 +70,7 @@ pub fn keyboard(map: &KeyMap) -> Vec<Row> {
 }
 
 /// Under the keyboard rows.
-pub const KEY_NOTE: &str = "Keys do nothing while you type in a field, or with Ctrl held. While the whole image is cropped or turned only the fit key works. Alt with a rotate key does nothing: it is left free for your own hotkeys.";
+pub const KEY_NOTE: &str = "Keys do nothing while you type in a field, or with Ctrl held. While the whole image is cropped or turned only the fit and sidebar keys work. Alt with a rotate key does nothing: it is left free for your own hotkeys.";
 
 /// The `Modes` card: bold lead and the rest.
 pub fn modes(map: &KeyMap) -> Vec<(String, String)> {
@@ -96,7 +97,7 @@ pub const TIPS: &[(&str, &str)] = &[
 /// The `Buttons` card: bold lead and the rest. One line per group of controls, worded as their tooltips.
 pub const BUTTONS: &[(&str, &str)] = &[
     ("Scans card:", "Add scans (or drop files). Rough overlap % sets the start positions. In the grid map click a piece to select it, or an empty cell to add a scan there. Reset layout moves every piece back to its grid start (rotation and crop kept). Remove all asks first."),
-    ("Toolbar:", "display drop-down (Normal, See-through, Final look), Outlines (show or hide outlines and labels), Fit, zoom out and in, 100 % (one image pixel per screen pixel)."),
+    ("Toolbar:", "Sidebar (show or hide the left column), display drop-down (Normal, See-through, Final look), Outlines (show or hide outlines and labels), Fit, zoom out and in, 100 % (one image pixel per screen pixel)."),
     ("Undo, Redo:", "in the sidebar, greyed out while there is nothing to undo or redo."),
     ("Selected piece:", "Auto-Fix Selected, Crop with mouse, Turn layout 180\u{b0}, Visible and Remove stay in view. Under More: Row and Column move it to another cell. X, Y and Rotation set its place and angle. 90\u{b0} turns, Front or Back (where pieces overlap, the top piece wins), the crop fields, Reset crop, Apply crop to all pieces, Replace image (keeps its place)."),
     ("Whole image:", "Crop with mouse, Turn with mouse and Straighten (finds the tilt from text and ruled lines) stay in view. Under More: Narrower, Wider and Reset canvas change the margins. Left and Right turn by the angle, 90\u{b0} turns a quarter. Gridlines show level and plumb lines."),

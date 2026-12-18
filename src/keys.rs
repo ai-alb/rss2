@@ -12,6 +12,7 @@ pub enum Act {
     Redo,
     Help,
     Fit,
+    Sidebar,
     Crop,
     Prev,
     Next,
@@ -27,11 +28,12 @@ pub enum Act {
 }
 
 /// Every action, in the order the table and the Help window list them.
-pub const ALL: [Act; 16] = [
+pub const ALL: [Act; 17] = [
     Act::Undo,
     Act::Redo,
     Act::Help,
     Act::Fit,
+    Act::Sidebar,
     Act::Crop,
     Act::Prev,
     Act::Next,
@@ -54,6 +56,7 @@ impl Act {
             Act::Redo => Key::Y,
             Act::Help => Key::Questionmark,
             Act::Fit => Key::F,
+            Act::Sidebar => Key::S,
             Act::Crop => Key::C,
             Act::Prev => Key::OpenBracket,
             Act::Next => Key::CloseBracket,
@@ -76,6 +79,7 @@ impl Act {
             Act::Redo => "redo",
             Act::Help => "help",
             Act::Fit => "fit",
+            Act::Sidebar => "sidebar",
             Act::Crop => "crop",
             Act::Prev => "prev",
             Act::Next => "next",
@@ -98,6 +102,7 @@ impl Act {
             Act::Redo => "Redo (with Ctrl)",
             Act::Help => "Open or close Help",
             Act::Fit => "Fit to window",
+            Act::Sidebar => "Show or hide the sidebar",
             Act::Crop => "Crop the selected piece",
             Act::Prev => "Previous piece",
             Act::Next => "Next piece",

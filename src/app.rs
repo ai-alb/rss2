@@ -46,6 +46,8 @@ pub struct App {
     keys: KeyMap,
     /// Keeps `settings.txt` equal to the Export and Align cards.
     saver: crate::settings::Saver,
+    /// The sidebar is hidden (design D50). Not saved.
+    side_hidden: bool,
 }
 
 mod align;
@@ -77,6 +79,7 @@ impl App {
             help: help::State::default(),
             keys: KeyMap::from_text(&config::read("keys.txt").unwrap_or_default()),
             saver,
+            side_hidden: false,
         }
     }
 
@@ -420,16 +423,35 @@ impl eframe::App for App {
             self.help.toggle();
         }
 
+        // the sidebar key shows or hides the sidebar, unless a number is being typed, a job runs or the question is open
+        let side = self.keys.get(Act::Sidebar);
+        let side_key = !self.confirming
+            && !capturing
+            && !ctx.text_edit_focused()
+            && !(self.aligner.busy() || self.exporter.busy())
+            && ui.input(|i| {
+                let m = i.modifiers;
+                !(m.command || m.ctrl || m.alt) && i.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, repeat: false, .. } if *key == side))
+            });
+        if side_key {
+            self.side_hidden = !self.side_hidden;
+        }
+
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let locked = self.aligner.busy() || self.exporter.busy();
         let estimate_view = self.estimate_view();
         let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, estimate: &estimate_view, keys: &self.keys };
-        let action = self.sidebar.show(ui, &mut self.sheet, &look);
+        let action = if self.side_hidden {
+            self.sidebar.forget_cells();
+            None
+        } else {
+            self.sidebar.show(ui, &mut self.sheet, &look)
+        };
         let working = self.working();
         let free = !self.confirming && working.is_none() && !capturing;
         let dropping = hovering && working.is_none() && !self.loader.busy();
         self.help.settings_changed = self.saver.changed();
-        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help, working.as_deref(), &mut self.keys);
+        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help, working.as_deref(), &mut self.keys, &mut self.side_hidden);
         if stop {
             // only one of the two runs; a flag set on the idle one is cleared at its next start
             self.aligner.cancel();

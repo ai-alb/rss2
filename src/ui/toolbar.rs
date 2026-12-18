@@ -12,6 +12,8 @@ const FONT: f32 = 13.12;
 
 /// What the buttons ask for.
 pub enum Tool {
+    /// Show or hide the sidebar.
+    Sidebar,
     Fit,
     ZoomOut,
     ZoomIn,
@@ -20,7 +22,7 @@ pub enum Tool {
 
 /// Shows the toolbar at the top left of the stage. Mode and outlines change in place. `locked`: a job
 /// runs, nothing here takes input, Alt + wheel included.
-pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bool, locked: bool, fit_tip: &str) -> Option<Tool> {
+pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bool, locked: bool, fit_tip: &str, side: (bool, &str)) -> Option<Tool> {
     let mut tool = None;
     let frame = bar_frame();
     egui::Area::new(egui::Id::unique("view toolbar"))
@@ -36,6 +38,10 @@ pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bo
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.spacing_mut().interact_size.y = HEIGHT;
+                    // lit while the sidebar is shown (same meaning as Outlines)
+                    if button(ui, None, "Sidebar", side.0, side.1) {
+                        tool = Some(Tool::Sidebar);
+                    }
                     mode_select(ui, mode);
                     let tip = "Show or hide the piece outlines and labels.";
                     if button(ui, Some(glyph::Glyph::Outline), "Outlines", *outlines, tip) {
