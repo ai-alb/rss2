@@ -10,8 +10,6 @@ use crate::model::sheet::Sheet;
 const CONTROL: f32 = 34.0;
 const LABEL: f32 = 15.0;
 const GAP: f32 = 8.0;
-/// Width of the Visible checkbox with its text.
-const CHECK: f32 = 72.0;
 
 /// What the card asks for; all of it applies to the selected piece.
 pub enum PieceAction {
@@ -47,11 +45,6 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         let crop = p.crop;
 
         // always in view: what is used most and what is finicky (design D49)
-        let auto = columns(ui, 1);
-        let tip = "Rotate this piece upright and crop the page edge.";
-        if sidebar::tint_button(ui, auto[0], glyph::Glyph::Zap, "Auto-Fix Selected", tip) {
-            *action = Some(Action::Piece(PieceAction::AutoFix));
-        }
         let cut = columns(ui, 1);
         let (icon, text) = if cropping {
             (glyph::Glyph::Check, "Done cropping")
@@ -68,21 +61,22 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
             *action = Some(Action::Piece(PieceAction::TurnLayout));
         }
 
-        // html `.row`: the checkbox takes its own width, the button takes the rest
-        let width = ui.available_width();
-        let (line, _) = ui.allocate_exact_size(vec2(width, CONTROL), Sense::hover());
-        let check_rect = Rect::from_min_size(line.min, vec2(CHECK, CONTROL));
-        let gone = Rect::from_min_size(pos2(check_rect.right() + GAP, line.top()), vec2(width - CHECK - GAP, CONTROL));
+        // two equal columns: Visible in a box like a button, and Remove
+        let line = columns(ui, 2);
         let mut shown = visible;
-        let check = ui.put(check_rect, |ui: &mut egui::Ui| super::check::checkbox(ui, &mut shown, "Visible"));
-        if check.on_hover_text("Untick to hide this piece from the canvas and the export.").changed() {
+        if visible_box(ui, line[0], &mut shown) {
             *action = Some(Action::Piece(PieceAction::Visible(shown)));
         }
-        if sidebar::delete_button(ui, gone, Some(glyph::Glyph::Trash), "Remove", true, "Remove this piece.") {
+        if sidebar::delete_button(ui, line[1], Some(glyph::Glyph::Trash), "Remove", true, "Remove this piece.") {
             *action = Some(Action::Piece(PieceAction::Remove));
         }
 
         sidebar::more(ui, "piece more", |ui| {
+            let auto = columns(ui, 1);
+            let tip = "Rotate this piece upright and crop the page edge.";
+            if sidebar::tint_button(ui, auto[0], glyph::Glyph::Zap, "Auto-Fix Selected", tip) {
+                *action = Some(Action::Piece(PieceAction::AutoFix));
+            }
             let cells = labelled(ui, &["Row", "Column"]);
             let new_row = pick(ui, cells[0], "row", row, sheet.rows);
             let new_col = pick(ui, cells[1], "col", col, sheet.cols);
@@ -146,6 +140,27 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
             ui.label(egui::RichText::new("Alt + scroll over a field to change it.").size(10.64).color(theme::MUTED));
         });
     });
+}
+
+/// The Visible checkbox in a box as big as the button beside it; the whole box takes the click.
+fn visible_box(ui: &mut egui::Ui, rect: Rect, shown: &mut bool) -> bool {
+    const BOX: f32 = 15.0;
+    const SPACE: f32 = 8.0;
+    let tip = "Untick to hide this piece from the canvas and the export.";
+    let response = ui.interact(rect, ui.make_persistent_id("piece visible box"), Sense::click());
+    let fill = if response.hovered() { theme::SURF3 } else { theme::SURF2 };
+    ui.painter().rect(rect, 8.0, fill, Stroke::new(1.0, theme::LINE2), StrokeKind::Inside);
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let word = ui.painter().layout_no_wrap("Visible".to_owned(), font, theme::TEXT);
+    // the checkbox sits on top of the box, so a click on it is its own and a click beside it is the box's
+    let inner = Rect::from_center_size(rect.center(), vec2(BOX + SPACE + word.size().x, CONTROL));
+    let mut changed = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked();
+    if changed {
+        *shown = !*shown;
+    }
+    let check = ui.put(inner, |ui: &mut egui::Ui| super::check::checkbox(ui, &mut *shown, "Visible"));
+    changed |= check.changed();
+    changed
 }
 
 /// Html `button.turn` (CSS 55-56): warning colour.
