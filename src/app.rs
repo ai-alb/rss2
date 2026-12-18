@@ -226,7 +226,7 @@ impl App {
         if visible.len() > 1 && !visible.iter().any(|p| p.score.is_some() || (p.x, p.y) != p.laid) {
             return Some("Stitch first (Auto-Fix & Align), then estimate.");
         }
-        if Plan::new(bounds, self.sidebar.export.scale).too_large() {
+        if Plan::new(bounds, self.sidebar.export.effective().scale).too_large() {
             return Some("The output is too large. Pick a smaller output size.");
         }
         None
@@ -519,7 +519,7 @@ impl eframe::App for App {
             self.sidebar.align = crate::align::Params::default();
             // back in the Overlap mode: side by side holds the number at 0
             if self.sheet.overlap == 0.0 {
-                self.sheet.overlap = 10.0;
+                self.sheet.overlap = self.sheet.kept_overlap;
             }
             self.dpi_from_scans();
         }

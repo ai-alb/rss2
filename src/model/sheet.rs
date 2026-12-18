@@ -38,6 +38,8 @@ pub struct Sheet {
     pub cols: usize,
     /// Overlap in percent that the grid layout assumes between neighbours.
     pub overlap: f64,
+    /// The overlap the user had in the Overlap mode, put back when it is switched on again (not part of undo).
+    pub kept_overlap: f64,
     /// Side by side mode (set by the app each frame, not part of undo): scans lie against the top left corner of
     /// their cell, new scans flow into one line (design D64).
     pub butt: bool,
@@ -65,6 +67,7 @@ impl Sheet {
             rows: 1,
             cols: 2,
             overlap: 10.0,
+            kept_overlap: 10.0,
             butt: false,
             sel: None,
             turned: false,

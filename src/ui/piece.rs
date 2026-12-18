@@ -76,7 +76,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, butt:
         if visible_box(ui, line[0], &mut shown) {
             *action = Some(Action::Piece(PieceAction::Visible(shown)));
         }
-        if sidebar::delete_button(ui, line[1], Some(glyph::Glyph::Trash), "Remove", true, "Remove this piece.") {
+        if sidebar::delete_button(ui, line[1], Some(glyph::Glyph::Trash), "Remove", "Remove this piece.") {
             *action = Some(Action::Piece(PieceAction::Remove));
         }
         // side by side (design D70): a pair found by Reorder can be split, a missed one joined by hand
@@ -154,7 +154,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, butt:
                 }
             }
             let reset = columns(ui, 1);
-            if sidebar::delete_button(ui, reset[0], None, "Reset crop", true, "Remove the crop from this piece.") {
+            if sidebar::delete_button(ui, reset[0], None, "Reset crop", "Remove the crop from this piece.") {
                 *action = Some(Action::Piece(PieceAction::CropReset));
             }
             let all = columns(ui, 1);

@@ -144,6 +144,7 @@ impl Sidebar {
         let mut action = None;
         // side by side mode (design D55): no overlap at all (also at start-up); the Export card needs to know
         if self.align.butt && sheet.overlap != 0.0 {
+            sheet.kept_overlap = sheet.overlap;
             sheet.overlap = 0.0;
         }
         self.export.butt = self.align.butt;
@@ -162,7 +163,7 @@ impl Sidebar {
                 if look.busy {
                     lock(ui);
                 }
-                export_card::footer(ui, &self.export, sheet, &mut action);
+                export_card::footer(ui, &self.export.effective(), sheet, &mut action);
                 let status = look.status;
                 if !status.text.is_empty() {
                     let colour = match status.tone {
@@ -289,12 +290,13 @@ fn mode_row(ui: &mut egui::Ui, params: &mut Params, sheet: &mut Sheet) {
     let tip = "Pieces overlap by 1 to 2 cm or more (survey plans, documents). Auto-Fix finds the neighbours of each piece by its edges, in any order and any turn.";
     if piece::button(ui, row[0], None, "Overlap", !params.butt, tip) && params.butt {
         params.butt = false;
-        // side by side holds the number at 0: back to the usual value
-        sheet.overlap = 10.0;
+        // side by side held the number at 0: back to the value the user had
+        sheet.overlap = sheet.kept_overlap;
     }
     let tip = "No overlap, nothing to match: each piece starts where the one before it stops. Auto-Fix & Align tests which way round two pieces fit (by their edges), then places them on the grid, touching. The export copies the pixels as they are: no levelling, no clean palette, no blending. Move or turn a piece by hand where it needs it.";
     if piece::button(ui, row[1], None, "Side by side", params.butt, tip) && !params.butt {
         params.butt = true;
+        sheet.kept_overlap = sheet.overlap;
         sheet.overlap = 0.0;
     }
 }
@@ -357,19 +359,17 @@ fn reset_row(ui: &mut egui::Ui, action: &mut Option<Action>) {
     let left = Rect::from_min_size(row.min, size);
     let right = Rect::from_min_size(pos2(left.right() + GAP, row.top()), size);
     let tip = "Move every piece back to its start position in the grid, using the rough overlap. Rotation and crop are kept.";
-    if delete_button(ui, left, None, "Reset layout", true, tip) {
+    if delete_button(ui, left, None, "Reset layout", tip) {
         *action = Some(Action::ResetLayout);
     }
-    if delete_button(ui, right, None, "Remove all", true, "Remove every loaded scan and start over.") {
+    if delete_button(ui, right, None, "Remove all", "Remove every loaded scan and start over.") {
         *action = Some(Action::RemoveAll);
     }
 }
 
-/// A button that deletes or resets: red at rest (`danger`, html `button.danger`), stronger under the pointer.
-/// Every caller passes `danger` (design D53).
-pub fn delete_button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, danger: bool, tip: &str) -> bool {
-    let role = if danger { Role::Danger } else { Role::Secondary };
-    look::button(ui, rect, role, icon, text, tip, true)
+/// A button that deletes or resets: red at rest (html `button.danger`), stronger under the pointer (design D53).
+pub fn delete_button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, tip: &str) -> bool {
+    look::button(ui, rect, Role::Danger, icon, text, tip, true)
 }
 
 /// Button with the undo arrow, greyed out while there is nothing to undo.

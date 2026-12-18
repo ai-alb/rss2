@@ -51,7 +51,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look, angle: &mut f64, 
             }
         }
         let reset = columns(ui, 1);
-        if sidebar::delete_button(ui, reset[0], None, "Reset canvas", true, "Take all margins away: the canvas is the box round the pieces again.") {
+        if sidebar::delete_button(ui, reset[0], None, "Reset canvas", "Take all margins away: the canvas is the box round the pieces again.") {
             sheet.reset_frame();
         }
 

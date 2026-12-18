@@ -82,7 +82,7 @@ pub const TIPS: &[(&str, &str)] = &[
     ("One piece off:", "drag it close, then Align selected."),
     (
         "Side by side:",
-        "Reorder puts pages that continue into pairs (teal frame); a pair moves and saves as one image. Wrong pair: Un-group, or drag a scan beside its page and press Group with neighbour. Download saves one file per pair; the Export card lists each with its size.",
+        "Reorder puts pages that continue into pairs (teal frame) and packs a ragged layout into a grid; a pair moves and saves as one image. Wrong pair: Un-group, or drag a scan beside its page and press Group with neighbour. Download saves one file per pair; the Export card lists each with its size.",
     ),
     ("Unsure:", "hover any button to read what it does."),
 ];
