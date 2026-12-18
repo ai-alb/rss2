@@ -1,6 +1,7 @@
 //! The Help window (html header menu 163-199, CSS 143-157, widened by design D42) and the button that opens it.
 //! The html header is gone, so the button sits at the top right of the stage. The window is centred, at most
-//! `MAX_SIDE` big, and scrolls. Four cards: Mouse, Keyboard, Modes, Tips; two columns when the window is wide.
+//! `MAX_SIDE` big, and scrolls. A quick start row on top (design D53), then the cards Mouse, Keyboard, Modes,
+//! Colours, Tips; two columns when the window is wide.
 //! Esc, the Help key or a click outside closes it. `Edit shortcuts` swaps the cards for the key list
 //! (`help/edit.rs`). Text: `help/text.rs`.
 
@@ -8,7 +9,7 @@ mod edit;
 mod text;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, vec2, Align, Align2, CursorIcon, Layout, Margin, Rect, RichText, Sense, Stroke};
+use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Rect, RichText, Sense, Stroke, StrokeKind};
 
 use self::text::Row;
 use super::{theme, toolbar};
@@ -43,6 +44,12 @@ const KEY_GAP: f32 = 12.0;
 const CAP_EXTRA: f32 = 16.0;
 /// The key column is at most this share of the card; a longer key list wraps inside it.
 const KEY_SHARE: f32 = 0.45;
+/// Card width from which the three quick start boxes sit in a row.
+const STEP_ROW: f32 = 480.0;
+/// Height of a quick start box.
+const STEP_H: f32 = 54.0;
+/// Size of a colour sample chip.
+const CHIP: (f32, f32) = (64.0, 22.0);
 
 /// What the Help window is doing.
 #[derive(Default)]
@@ -233,23 +240,24 @@ fn text_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     response
 }
 
-/// The five cards: two columns when wide, else one under the other.
+/// The quick start row, then the cards: two columns when wide, else one under the other.
 fn cards(ui: &mut egui::Ui, map: &KeyMap) {
     ui.spacing_mut().item_spacing.y = GAP;
+    card(ui, "Quick start", start);
     if ui.available_width() >= WIDE {
         ui.spacing_mut().item_spacing.x = GAP;
         ui.columns(2, |cols| {
             card(&mut cols[0], "Mouse", |ui| rows(ui, &text::mouse()));
-            card(&mut cols[0], "Modes", |ui| notes(ui, &text::modes(map)));
-            card(&mut cols[0], "Buttons", |ui| notes(ui, &buttons()));
+            card(&mut cols[0], "Colours", colours);
+            card(&mut cols[0], "Tips", |ui| notes(ui, &tips()));
             card(&mut cols[1], "Keyboard", |ui| keyboard(ui, map));
-            card(&mut cols[1], "Tips", |ui| notes(ui, &tips()));
+            card(&mut cols[1], "Modes", |ui| notes(ui, &text::modes(map)));
         });
     } else {
         card(ui, "Mouse", |ui| rows(ui, &text::mouse()));
         card(ui, "Keyboard", |ui| keyboard(ui, map));
         card(ui, "Modes", |ui| notes(ui, &text::modes(map)));
-        card(ui, "Buttons", |ui| notes(ui, &buttons()));
+        card(ui, "Colours", colours);
         card(ui, "Tips", |ui| notes(ui, &tips()));
     }
 }
@@ -258,8 +266,63 @@ fn tips() -> Vec<(String, String)> {
     text::TIPS.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect()
 }
 
-fn buttons() -> Vec<(String, String)> {
-    text::BUTTONS.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect()
+/// The three steps of a job: three boxes in a row, one under the other on a narrow window.
+/// The look of the real buttons: the first two tinted blue, `Download` solid blue.
+fn start(ui: &mut egui::Ui) {
+    const STEPS: [(&str, &str, &str, bool); 3] = [
+        ("1", "Add scans", "click, or drop files", false),
+        ("2", "Auto-Fix All & Align", "turn, place, align", false),
+        ("3", "Download", "PNG, JPEG or PDF", true),
+    ];
+    let width = ui.available_width();
+    if width >= STEP_ROW {
+        let each = (width - 2.0 * GAP) / 3.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            for (n, title, sub, solid) in STEPS {
+                step_box(ui, each, n, title, sub, solid);
+            }
+        });
+    } else {
+        for (n, title, sub, solid) in STEPS {
+            step_box(ui, width, n, title, sub, solid);
+        }
+    }
+}
+
+/// One step: a number disc, the button name, a few words under it.
+fn step_box(ui: &mut egui::Ui, width: f32, n: &str, title: &str, sub: &str, solid: bool) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, STEP_H), Sense::hover());
+    let (fill, line, head, tail, disc_text) = if solid {
+        (theme::ACCENT, theme::ACCENT, Color32::WHITE, theme::mix(Color32::WHITE, theme::ACCENT, 0.75), theme::ACCENT)
+    } else {
+        (theme::mix(theme::ACCENT, theme::SURF2, 0.16), theme::mix(theme::ACCENT, theme::LINE2, 0.5), theme::ACCENT_TEXT, theme::MUTED, theme::SURF2)
+    };
+    let painter = ui.painter();
+    painter.rect(rect, 10.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    let disc = pos2(rect.left() + 24.0, rect.center().y);
+    painter.circle_filled(disc, 12.0, head);
+    painter.text(disc, Align2::CENTER_CENTER, n, theme::semibold(13.5), disc_text);
+    painter.text(pos2(rect.left() + 46.0, rect.center().y - 9.0), Align2::LEFT_CENTER, title, theme::semibold(13.5), head);
+    painter.text(pos2(rect.left() + 46.0, rect.center().y + 9.0), Align2::LEFT_CENTER, sub, theme::regular(12.0), tail);
+}
+
+/// What the button colours mean: a sample chip and one short line each.
+fn colours(ui: &mut egui::Ui) {
+    let blue = (theme::mix(theme::ACCENT, theme::SURF2, 0.16), theme::mix(theme::ACCENT, theme::LINE2, 0.5), theme::ACCENT_TEXT);
+    let amber = (theme::mix(theme::WARN, theme::SURF2, 0.10), theme::mix(theme::WARN, theme::LINE2, 0.5), theme::WARN);
+    let red = (theme::mix(theme::ERR, theme::SURF2, 0.10), theme::mix(theme::ERR, theme::LINE2, 0.45), theme::ERR);
+    let list = [("Blue", blue, "the next step"), ("Amber", amber, "flips the whole layout"), ("Red", red, "removes or resets")];
+    for (name, (fill, line, ink), what) in list {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let (rect, _) = ui.allocate_exact_size(vec2(CHIP.0, CHIP.1), Sense::hover());
+            ui.painter().rect(rect, 6.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::semibold(12.04), ink);
+            ui.add_space(KEY_GAP);
+            ui.add(egui::Label::new(RichText::new(what).size(BODY).color(theme::MUTED)).wrap());
+        });
+    }
 }
 
 /// A card: heading, then the content, full width.

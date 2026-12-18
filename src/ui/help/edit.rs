@@ -141,16 +141,15 @@ fn cap_button(ui: &mut egui::Ui, text: &str, look: Look) -> bool {
     response.clicked()
 }
 
-/// `Reset` for one row. Red under the pointer, like every button that resets or deletes.
+/// `Reset` for one row. Red at rest, stronger under the pointer, like every button that resets or deletes.
 fn reset_button(ui: &mut egui::Ui, act: Act) -> bool {
     let (rect, response) = ui.allocate_exact_size(RESET, Sense::click());
     let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("Back to {}", keys::label(act.default_key())));
     let hot = response.hovered();
-    if hot {
-        ui.painter().rect_filled(rect, 6.0, theme::mix(theme::ERR, theme::SURF2, 0.14));
-    }
-    let color = if hot { theme::ERR } else { theme::MUTED };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Reset", theme::regular(12.04), color);
+    let fill = theme::mix(theme::ERR, theme::SURF2, if hot { 0.20 } else { 0.08 });
+    let line = theme::mix(theme::ERR, theme::LINE2, if hot { 0.6 } else { 0.4 });
+    ui.painter().rect(rect, 6.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Reset", theme::regular(12.04), theme::ERR);
     response.clicked()
 }
 
@@ -161,10 +160,12 @@ fn footer(ui: &mut egui::Ui, state: &mut State, map: &mut KeyMap) {
         let text = if state.armed { "Click again to reset keys and settings" } else { "Reset keys and settings" };
         let (rect, response) = ui.allocate_exact_size(vec2(260.0, 32.0), Sense::click());
         let response = response.on_hover_cursor(if changed { CursorIcon::PointingHand } else { CursorIcon::Default });
+        // red at rest; dim while there is nothing to reset
         let hot = changed && (response.hovered() || state.armed);
-        let fill = if hot { theme::mix(theme::ERR, theme::SURF2, 0.14) } else { theme::SURF2 };
-        let line = if hot { theme::mix(theme::ERR, theme::LINE2, 0.45) } else { theme::LINE2 };
-        let color = if hot { theme::ERR } else if changed { theme::TEXT } else { theme::MUTED };
+        let strength = if !changed { 0.04 } else if hot { 0.20 } else { 0.08 };
+        let fill = theme::mix(theme::ERR, theme::SURF2, strength);
+        let line = theme::mix(theme::ERR, theme::LINE2, if hot { 0.6 } else if changed { 0.4 } else { 0.15 });
+        let color = if changed { theme::ERR } else { theme::mix(theme::ERR, theme::SURF2, 0.5) };
         ui.painter().rect(rect, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::regular(12.04), color);
         if changed && response.clicked() {

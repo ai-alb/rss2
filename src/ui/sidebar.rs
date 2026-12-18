@@ -314,7 +314,7 @@ fn reset_row(ui: &mut egui::Ui, action: &mut Option<Action>) {
     let left = Rect::from_min_size(row.min, size);
     let right = Rect::from_min_size(pos2(left.right() + GAP, row.top()), size);
     let tip = "Move every piece back to its start position in the grid, using the rough overlap. Rotation and crop are kept.";
-    if delete_button(ui, left, None, "Reset layout", false, tip) {
+    if delete_button(ui, left, None, "Reset layout", true, tip) {
         *action = Some(Action::ResetLayout);
     }
     if delete_button(ui, right, None, "Remove all", true, "Remove every loaded scan and start over.") {
@@ -322,8 +322,8 @@ fn reset_row(ui: &mut egui::Ui, action: &mut Option<Action>) {
     }
 }
 
-/// A button that deletes or resets: red under the pointer. `danger` ones are red at rest too
-/// (html `button.danger`).
+/// A button that deletes or resets: red at rest (`danger`, html `button.danger`), stronger under the pointer.
+/// Every caller passes `danger` (design D53).
 pub fn delete_button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, text: &str, danger: bool, tip: &str) -> bool {
     const ICON: f32 = 13.85;
     const SPACE: f32 = 5.0;

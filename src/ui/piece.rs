@@ -123,7 +123,7 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
                 }
             }
             let reset = columns(ui, 1);
-            if button(ui, reset[0], None, "Reset crop", false, "Remove the crop from this piece.") {
+            if sidebar::delete_button(ui, reset[0], None, "Reset crop", true, "Remove the crop from this piece.") {
                 *action = Some(Action::Piece(PieceAction::CropReset));
             }
             let all = columns(ui, 1);
