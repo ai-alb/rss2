@@ -33,6 +33,8 @@ pub struct Settings {
     pub format: Format,
     pub name: String,
     pub seam: Seam,
+    /// Blend only: where one piece is clearly sharper in an overlap, the seam moves toward it (`blur.rs`).
+    pub blur: bool,
     /// Width of the soft blend in output pixels at 100 %.
     pub blend_px: f64,
     /// Resolution written into the file.
@@ -72,6 +74,7 @@ impl Settings {
             format: Format::Png,
             name: "stitched-plan".to_string(),
             seam: Seam::Blend,
+            blur: true,
             blend_px: 40.0,
             dpi: DPI,
             dpi_typed: false,

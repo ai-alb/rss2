@@ -84,6 +84,7 @@ pub const TIPS: &[(&str, &str)] = &[
     ("Wheel:", "a plain wheel scrolls the sidebar. Alt+Wheel on a crop field steps faster the faster you scroll."),
     ("Format:", "Auto gives JPEG when the PNG is over Max size. \"Estimate sizes\" after stitching shows both sizes."),
     ("Seam:", "blend = soft join in the middle of the overlap; top piece wins = hard cut."),
+    ("Sharper scan:", "with the blend seam, a clearly blurry part of one scan is replaced by the sharper copy from the scan next to it. Equal sharpness changes nothing. The status line names the soft scan."),
     ("Export:", "\"Level paper tone\" and \"Clean scan noise\" are in the Export card, \"Download as PDF\" next to Download."),
     ("Files:", "PNG or JPEG."),
 ];
@@ -96,5 +97,5 @@ pub const BUTTONS: &[(&str, &str)] = &[
     ("Selected piece:", "Crop with mouse, Turn layout 180\u{b0}, Visible, Remove. More: Auto-Fix Selected (this piece only), Row / Column, X / Y / Rotation, 90\u{b0} turns, Front / Back (top piece wins), crop fields, Reset crop, Apply crop to all pieces, Replace image."),
     ("Whole image:", "Crop with mouse, Turn with mouse, Straighten (finds the tilt from text and ruled lines). More: margins, Reset canvas, Gridlines, turn angle, 90\u{b0} turns."),
     ("Align:", "Auto-Fix All & Align. More: Align selected, Align all, options, Search range, Max tilt, align after loading. Hover a box to read what it does."),
-    ("Export:", "Output size, Colour or Grayscale, Format, File name. More: Seam, Blend width, Scan DPI, Clean scan noise colours, Max size."),
+    ("Export:", "Output size, Colour or Grayscale, Format, File name. More: Seam, Use the sharper scan in overlaps, Blend width, Scan DPI, Clean scan noise colours, Max size."),
 ];

@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use eframe::egui;
 
+use super::blur;
 use super::clean;
 use super::compose::{self, Scene, Stop};
 use super::encode::{self, Picture};
@@ -138,12 +139,18 @@ fn export(
 ) -> Result<(String, bool), Stop> {
     let say = |text: String| send(Event::Working(text));
     let started = Instant::now();
-    let rgb = {
-        let layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, &say)?;
+    let (rgb, blur_text) = {
+        let mut layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, &say)?;
+        if s.blur && s.seam == Seam::Blend && layers.len() > 1 {
+            say("Checking sharpness of the overlaps\u{2026}".to_string());
+        }
+        let names: Vec<String> = pieces.iter().map(|(p, _)| format!("R{}C{}", p.row + 1, p.col + 1)).collect();
+        let report = blur::for_settings(&mut layers, plan.w as usize, plan.h as usize, s, plan.sc, cancel);
+        let blur_text = report.map(|r| blur::sentence(&r, &names)).unwrap_or_default();
         let scene = Scene { w: plan.w as usize, h: plan.h as usize, layers: &layers, seam: s.seam, blend: s.blend_px.max(0.0) * plan.sc };
         let verb = if s.seam == Seam::Blend { "Blending seams" } else { "Drawing" };
         let rgb = scene.render(cancel, &|done, all| say(format!("{verb}\u{2026} {} %", done * 100 / all.max(1))))?;
-        rgb
+        (rgb, blur_text)
     };
     let rendered = started.elapsed().as_secs_f64();
     let pic = if s.gray {
@@ -250,6 +257,10 @@ fn export(
     if !msg.is_empty() {
         text.push(' ');
         text.push_str(msg.trim());
+    }
+    if !blur_text.is_empty() {
+        text.push(' ');
+        text.push_str(&blur_text);
     }
     if let Some(e) = estimate {
         let (r, comparable) = if ext == "png" { (e.png, true) } else { (e.jpeg, first_quality) };

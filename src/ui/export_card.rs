@@ -60,6 +60,8 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
         let seams = [(Seam::Blend, "Blend in the middle of the overlap"), (Seam::Top, "Top piece wins (hard cut)")];
         choose(ui, seam[0], "export-seam", &mut s.seam, &seams);
         if s.seam == Seam::Blend {
+            let tip = "Where one scan is clearly sharper than the other in an overlap, the seam moves toward the sharper scan, so a blurry part is replaced by the sharp copy. Equal sharpness changes nothing.";
+            super::check::checkbox(ui, &mut s.blur, "Use the sharper scan in overlaps").on_hover_text(tip);
             let two = labelled(ui, &["Blend width (px)", "Scan DPI (metadata)"]);
             if let Some(v) = number_with(ui, two[0], s.blend_px, 0, 1.0, Wheel::Step(5.0)) {
                 s.blend_px = v.clamp(0.0, 400.0);

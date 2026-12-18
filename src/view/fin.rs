@@ -245,7 +245,7 @@ fn signature(sheet: &Sheet, s: &Settings) -> u64 {
     let round = |v: f64, m: f64| (v * m).round() as i64;
     let mut h = DefaultHasher::new();
     (sheet.frame.l, sheet.frame.t, sheet.frame.r, sheet.frame.b).hash(&mut h);
-    (s.seam == Seam::Blend, round(s.blend_px, 100.0), s.level, round(s.level_pct, 100.0), s.gray, s.format == Format::Jpeg, s.clean, s.clean_colours, round(s.clean_boost, 100.0))
+    (s.seam == Seam::Blend, round(s.blend_px, 100.0), s.level, round(s.level_pct, 100.0), s.gray, s.format == Format::Jpeg, s.clean, s.clean_colours, round(s.clean_boost, 100.0), s.blur)
         .hash(&mut h);
     for p in sheet.pieces.iter().filter(|p| p.visible) {
         let image = sheet.images.get(&p.id).map_or(0, |a| Arc::as_ptr(a) as usize);

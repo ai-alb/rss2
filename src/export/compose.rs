@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use super::blur::Field;
 use super::level;
 use super::pixels::{self, byte, PieceData};
 use super::plan::{Plan, Seam};
@@ -77,6 +78,8 @@ pub struct Layer {
     fy: f64,
     /// Lossless copy: right angle at whole pixels (html `nearest`).
     nearest: bool,
+    /// Favour from the blur check (`blur.rs`); none = the plain depth decides.
+    bias: Option<Arc<Field>>,
 }
 
 impl Layer {
@@ -100,6 +103,44 @@ impl Layer {
             y0: (cy - ey).floor() as i64 - 1,
             y1: (cy + ey).ceil() as i64 + 1,
             nearest,
+            bias: None,
+        }
+    }
+
+    /// Lets the seam move toward this piece where the blur check found it sharper.
+    pub(super) fn set_bias(&mut self, field: Arc<Field>) {
+        self.bias = Some(field);
+    }
+
+    /// The piece's own pixels.
+    pub(super) fn data_px(&self) -> &PieceData {
+        &self.data
+    }
+
+    /// Output position of the data point (u, v), in data pixels from the top left.
+    pub(super) fn to_output(&self, u: f64, v: f64) -> (f64, f64) {
+        let (a, b) = (u / self.fx - self.hw, v / self.fy - self.hh);
+        (self.cx + self.c * a - self.s * b, self.cy + self.s * a + self.c * b)
+    }
+
+    /// The output pixel (x, y) lies in this piece, more than `margin` from its edge.
+    pub(super) fn covers(&self, x: i64, y: i64, margin: f64) -> bool {
+        self.at(x, y).is_some_and(|(a, b)| self.depth(a, b) > margin)
+    }
+
+    /// What decides which piece is on top at (x, y): the depth, plus the blur check's favour, which
+    /// grows over `fade` pixels from the edge so a piece never ends in a hard cut.
+    fn score(&self, x: i64, y: i64, depth: f64) -> f64 {
+        match &self.bias {
+            None => depth,
+            Some(f) => {
+                let s = f64::from(f.at(x, y));
+                if s <= 0.0 {
+                    depth
+                } else {
+                    depth + s * f.reach * (depth / f.fade).min(1.0)
+                }
+            }
         }
     }
 
@@ -225,7 +266,7 @@ impl Scene<'_> {
                 for x in xa..=xb {
                     if let Some((a, b)) = q.at(x, y) {
                         let k = (y as usize - y0) * w + x as usize;
-                        let d = q.depth(a, b);
+                        let d = q.score(x, y, q.depth(a, b));
                         if d > dmax[k] {
                             dmax[k] = d;
                         }
@@ -241,7 +282,7 @@ impl Scene<'_> {
                         continue;
                     };
                     let k = (y as usize - y0) * w + x as usize;
-                    let d = q.depth(a, b);
+                    let d = q.score(x, y, q.depth(a, b));
                     let mut weight = if f > 0.0 {
                         ((d - dmax[k] + f) / f).clamp(0.0, 1.0)
                     } else if d >= dmax[k] - 1e-6 {

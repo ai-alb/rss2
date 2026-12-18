@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::blur;
 use super::clean;
 use super::compose::{self, Layer, Scene, Stop};
 use super::level;
@@ -114,7 +115,8 @@ fn rgba(rgb: &[u8]) -> Vec<u8> {
 pub fn render(req: &Request, cache: &PieceCache, cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
     let s = &req.settings;
     let plan = Plan { min_x: req.x0, min_y: req.y0, w: req.w, h: req.h, sc: req.k };
-    let placed = layers(req, cache, cancel)?;
+    let mut placed = layers(req, cache, cancel)?;
+    blur::for_settings(&mut placed, req.w as usize, req.h as usize, s, plan.sc, cancel);
     let scene = Scene { w: req.w as usize, h: req.h as usize, layers: &placed, seam: s.seam, blend: s.blend_px.max(0.0) * plan.sc };
     let rgb = scene.render(cancel, &|_, _| {})?;
     // the same rules as the export: grey, or (PNG only) the palette clean-up built from this picture

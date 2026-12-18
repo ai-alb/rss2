@@ -47,6 +47,9 @@ pub fn to_text(s: &Settings, p: &Params) -> String {
     if s.seam != ds.seam {
         push(&mut t, "seam", seam_name(s.seam));
     }
+    if s.blur != ds.blur {
+        push(&mut t, "blur", s.blur);
+    }
     if differs(s.blend_px, ds.blend_px) {
         push(&mut t, "blend_px", s.blend_px);
     }
@@ -147,6 +150,7 @@ pub fn apply(text: &str, s: &mut Settings, p: &mut Params) {
                 "top" => s.seam = Seam::Top,
                 _ => {}
             },
+            "blur" => s.blur = flag(&v).unwrap_or(s.blur),
             "blend_px" => s.blend_px = number(&v).map_or(s.blend_px, |n| n.clamp(0.0, 400.0)),
             "dpi" => {
                 if let Some(n) = number(&v) {
