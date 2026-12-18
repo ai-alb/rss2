@@ -83,12 +83,15 @@ pub fn cell_centre(pieces: &[Piece], rows: usize, cols: usize, overlap: f64, cel
 /// its place. Each row is packed on its own: the scans of a row follow each other from the left edge, touching, and
 /// share the top edge; the rows follow each other, touching (a row is as high as its highest scan). So scans of
 /// unequal size never leave a gap, and a row can be joined as it is. Equal sizes: the same as `cell_centre`.
-pub fn corner_centre(pieces: &[Piece], rows: usize, cols: usize, overlap: f64, piece: &Piece) -> (f64, f64) {
-    let (_, cy) = cell_centre(pieces, rows, cols, overlap, (piece.row, piece.col));
-    let height = pieces.iter().filter(|q| q.row == piece.row).map(|q| q.extent().1).fold(0.0_f64, f64::max);
+/// Only visible scans take room: a hidden scan leaves no gap, along the row or between rows (review R43).
+pub fn corner_centre(pieces: &[Piece], _rows: usize, _cols: usize, _overlap: f64, piece: &Piece) -> (f64, f64) {
+    let mut above: Vec<usize> = pieces.iter().filter(|q| q.visible && q.row < piece.row).map(|q| q.row).collect();
+    above.sort_unstable();
+    above.dedup();
+    let top: f64 = above.iter().map(|&r| pieces.iter().filter(|q| q.visible && q.row == r).map(|q| q.extent().1).fold(0.0_f64, f64::max)).sum();
     let left: f64 = pieces.iter().filter(|q| q.visible && q.row == piece.row && q.col < piece.col).map(|q| q.extent().0).sum();
     let (w, h) = piece.extent();
-    (left + w / 2.0, cy - height / 2.0 + h / 2.0)
+    (left + w / 2.0, top + h / 2.0)
 }
 
 /// Centre of entry `at` along one axis. Empty rows or columns count as the average of the others.

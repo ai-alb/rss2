@@ -261,6 +261,10 @@ impl Sheet {
         if let Some(p) = self.piece_mut(id) {
             p.visible = visible;
         }
+        // Side by side: the others close up or make room at once (review R44)
+        if self.butt {
+            self.place_all();
+        }
     }
 
     /// Sets one side of the piece's crop; changes close together share one undo step.
@@ -314,6 +318,9 @@ impl Sheet {
         self.sel = self.pieces.first().map(|p| p.id);
         (self.rows, self.cols) = grid::compact(&mut self.pieces);
         unit::heal(&mut self.pieces);
+        if self.butt {
+            self.place_all();
+        }
     }
 
     /// The box round the visible pieces.

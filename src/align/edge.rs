@@ -100,12 +100,12 @@ impl Run<'_> {
     /// of all scans). Returns the message line.
     fn order_groups(&mut self, pieces: &mut [Piece], seen: &[usize], rows: &mut usize, cols: &mut usize, overlap: f64) -> Option<String> {
         // groups of an earlier Reorder are forgotten (design D68)
-        for p in pieces.iter_mut() {
-            p.group = None;
-        }
         let n = seen.len();
         if n > MAX_GROUP {
             return None;
+        }
+        for p in pieces.iter_mut() {
+            p.group = None;
         }
         // scan `s` is the piece in cell `s` now (row by row); `owner[s]` is its place in `pieces`
         let mut owner: Vec<usize> = seen.to_vec();
@@ -141,6 +141,20 @@ impl Run<'_> {
         }
         *rows = cells.iter().map(|c| c.0 + 1).max().unwrap_or(1);
         *cols = cells.iter().map(|c| c.1 + 1).max().unwrap_or(1);
+        // hidden scans keep no old cell that a visible scan now takes: they go on a row of their own below (review R42)
+        let hidden: Vec<usize> = (0..pieces.len()).filter(|&i| !pieces[i].visible).collect();
+        let one_row = *rows == 1;
+        for (k, &i) in hidden.iter().enumerate() {
+            (pieces[i].row, pieces[i].col) = if one_row { (0, *cols + k) } else { (*rows, k) };
+        }
+        if !hidden.is_empty() {
+            if one_row {
+                *cols += hidden.len();
+            } else {
+                *rows += 1;
+                *cols = (*cols).max(hidden.len());
+            }
+        }
         for &i in &owner {
             let at = crate::model::grid::corner_centre(pieces, *rows, *cols, overlap, &pieces[i]);
             let p = &mut pieces[i];
