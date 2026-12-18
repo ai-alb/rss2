@@ -24,11 +24,6 @@ impl Cells {
         let above = cells.iter().map(|&(r, c)| r.checked_sub(1).and_then(|r| find(r, c))).collect();
         Self { left, above }
     }
-
-    /// True when no cell has a neighbour on its left or above.
-    pub fn alone(&self) -> bool {
-        self.left.iter().chain(&self.above).all(Option::is_none)
-    }
 }
 
 /// Summed cost and weakest sureness of the joins when scan `order[k]` fills cell `k`; `None` when one join cannot
@@ -165,11 +160,5 @@ mod tests {
         j.right[0][1] = None;
         assert_eq!(best(&cells, &j, 0.15).unwrap().2, vec![1, 0]);
         assert!(score(&cells, &j, &[0, 1]).is_none());
-    }
-
-    #[test]
-    fn alone_cells() {
-        assert!(Cells::new(&[(0, 0), (1, 1)]).alone());
-        assert!(!Cells::new(&[(0, 0), (0, 1)]).alone());
     }
 }

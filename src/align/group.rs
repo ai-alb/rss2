@@ -60,11 +60,8 @@ pub fn per_row(units: usize) -> usize {
     k
 }
 
-/// The shape of the result (design D71): how many units each row holds. `unit_rows[u]`: the row unit `u` lies on
-/// now, units in reading order. Scans on several rows now: every row keeps its units, so the shape on screen
-/// stays (pairs and singles on their row). One row now: a grid (`per_row`).
-pub fn shape(unit_rows: &[usize]) -> Vec<usize> {
-    let n = unit_rows.len();
+/// How many units lie on each run of equal rows, units in reading order. `unit_rows[u]`: the row unit `u` lies on now.
+fn runs(unit_rows: &[usize]) -> Vec<usize> {
     let mut runs: Vec<usize> = Vec::new();
     for (i, &row) in unit_rows.iter().enumerate() {
         match runs.last_mut() {
@@ -72,8 +69,32 @@ pub fn shape(unit_rows: &[usize]) -> Vec<usize> {
             _ => runs.push(1),
         }
     }
+    runs
+}
+
+/// Rows as they lie, packed into a grid (design D76): every row full except the last, which may be shorter. Row
+/// width = the widest row now. A shape that is a grid already (one column, 2 x 4, 3 + 2) stays; a ragged one (an L,
+/// a T, a hole) refills the rows in reading order: rows of 1, 1, 3 give 3 + 2.
+fn pack(runs: &[usize]) -> Vec<usize> {
+    let n: usize = runs.iter().sum();
+    let wide = runs.iter().copied().max().unwrap_or(0);
+    if wide == 0 || runs[..runs.len() - 1].iter().all(|&r| r == wide) {
+        return runs.to_vec();
+    }
+    let mut out = vec![wide; n / wide];
+    if n % wide > 0 {
+        out.push(n % wide);
+    }
+    out
+}
+
+/// The shape of the result (design D71, D76): how many units each row holds. Scans on several rows now: the rows
+/// are packed into a grid (`pack`). One row now: a grid as square as the units allow (`per_row`).
+pub fn shape(unit_rows: &[usize]) -> Vec<usize> {
+    let n = unit_rows.len();
+    let runs = runs(unit_rows);
     if runs.len() > 1 || n == 0 {
-        return runs;
+        return pack(&runs);
     }
     let k = per_row(n);
     let mut out = vec![k; n / k];
@@ -81,6 +102,11 @@ pub fn shape(unit_rows: &[usize]) -> Vec<usize> {
         out.push(n % k);
     }
     out
+}
+
+/// The shape when no pair was found (design D76): as `shape`, but one row stays one row (pages in a line).
+pub fn repack(unit_rows: &[usize]) -> Vec<usize> {
+    pack(&runs(unit_rows))
 }
 
 /// The cell (row, column) of every scan when `per_line[r]` units go in row `r`: the units in order, the scans of
@@ -170,6 +196,25 @@ mod tests {
         let units = vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![6], vec![7]];
         let c = cells(&units, &shape(&[0, 0, 0, 1, 1]), 8);
         assert_eq!(c, vec![(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (1, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn ragged_shapes_pack_into_a_grid() {
+        // an L (rows of 1, 1, 3 units): 3 + 2
+        assert_eq!(shape(&[0, 1, 2, 2, 2]), vec![3, 2]);
+        // a T (3, 1, 1), 1 + 3, a short row in the middle: all packed
+        assert_eq!(shape(&[0, 0, 0, 1, 2]), vec![3, 2]);
+        assert_eq!(shape(&[0, 1, 1, 1]), vec![3, 1]);
+        assert_eq!(shape(&[0, 0, 1, 2, 2]), vec![2, 2, 1]);
+        // a grid already: kept
+        assert_eq!(shape(&[0, 1, 2, 3]), vec![1, 1, 1, 1]);
+        assert_eq!(shape(&[0, 0, 1, 1, 2]), vec![2, 2, 1]);
+        assert_eq!(shape(&[0, 0, 0, 1, 1]), vec![3, 2]);
+        // no pair: one row stays one row, a grid stays, a ragged shape packs
+        assert_eq!(repack(&[0, 0, 0]), vec![3]);
+        assert_eq!(repack(&[0, 0, 1, 1, 2]), vec![2, 2, 1]);
+        assert_eq!(repack(&[0, 1, 2, 2, 2]), vec![3, 2]);
+        assert!(repack(&[]).is_empty());
     }
 
     #[test]

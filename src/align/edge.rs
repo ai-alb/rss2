@@ -41,6 +41,33 @@ fn quarters(p: &Piece) -> Option<u32> {
     Some((q as i64).rem_euclid(4) as u32)
 }
 
+/// Hidden scans keep no old cell that a visible scan now takes: they go on a row of their own below (review R42).
+fn park_hidden(pieces: &mut [Piece], rows: &mut usize, cols: &mut usize) {
+    let hidden: Vec<usize> = (0..pieces.len()).filter(|&i| !pieces[i].visible).collect();
+    let one_row = *rows == 1;
+    for (k, &i) in hidden.iter().enumerate() {
+        (pieces[i].row, pieces[i].col) = if one_row { (0, *cols + k) } else { (*rows, k) };
+    }
+    if !hidden.is_empty() {
+        if one_row {
+            *cols += hidden.len();
+        } else {
+            *rows += 1;
+            *cols = (*cols).max(hidden.len());
+        }
+    }
+}
+
+/// The pieces `ids` go back to the places of their cells (turns kept, nothing slides).
+fn place(pieces: &mut [Piece], ids: &[usize], rows: usize, cols: usize, overlap: f64) {
+    for &i in ids {
+        let at = crate::model::grid::corner_centre(pieces, rows, cols, overlap, &pieces[i]);
+        let p = &mut pieces[i];
+        (p.x, p.y) = at;
+        p.laid = p.image_centre();
+    }
+}
+
 /// The strip of `p` next to the cut at grey scale `f`.
 fn strip_of(cache: &mut Cache, p: &Piece, scan: &Scan, f: f64, quarters: u32, side: Side) -> Arc<Vec<u8>> {
     cache.strip_with((p.id, f.to_bits(), quarters, side as u8), |c| {
@@ -51,7 +78,7 @@ fn strip_of(cache: &mut Cache, p: &Piece, scan: &Scan, f: f64, quarters: u32, si
 }
 
 impl Run<'_> {
-    /// Side by side mode, two visible pieces on one row (or one column) of the grid (3 or more: `order_many`):
+    /// Side by side mode, two visible pieces (3 or more: `order_many`; two on no common line are packed into a column, design D76):
     /// which way round do they join? The edges of both orders are compared. The other order is taken only when its edges clearly fit
     /// better (lower cost, and a clearer dip than the order on the grid); else the order stays. The pieces
     /// swap cells and go back to the grid places. Returns the line for the message list.
@@ -62,16 +89,24 @@ impl Run<'_> {
             if let Some(line) = self.order_groups(pieces, &seen, rows, cols, overlap) {
                 return Some(line);
             }
-            return self.order_many(pieces, &seen, *rows, *cols, overlap);
+            return self.order_many(pieces, &seen, rows, cols, overlap);
         }
         let &[i, j] = seen.as_slice() else { return None };
         let (first, second) = if (pieces[i].row, pieces[i].col) <= (pieces[j].row, pieces[j].col) { (i, j) } else { (j, i) };
+        let mut note = "";
         let horizontal = if pieces[first].row == pieces[second].row {
             true
         } else if pieces[first].col == pieces[second].col {
             false
         } else {
-            return None;
+            // two scans on no common line are packed into a column (design D76)
+            (pieces[first].row, pieces[first].col) = (0, 0);
+            (pieces[second].row, pieces[second].col) = (1, 0);
+            (*rows, *cols) = (2, 1);
+            park_hidden(pieces, rows, cols);
+            place(pieces, &[first, second], *rows, *cols, overlap);
+            note = " Packed into a column.";
+            false
         };
         let (a, b) = (pieces[first].clone(), pieces[second].clone());
         let side = if horizontal { Side::Right } else { Side::Bottom };
@@ -83,18 +118,13 @@ impl Run<'_> {
             keep.0, keep.1, swap.0, swap.1
         );
         if !(swap.0 < keep.0 && swap.1 >= MIN_SURE && swap.1 >= keep.1 + ORDER_MARGIN) {
-            return Some(format!("{line}: kept."));
+            return Some(format!("{line}: kept.{note}"));
         }
         let (cell_a, cell_b) = ((a.row, a.col), (b.row, b.col));
         (pieces[first].row, pieces[first].col) = cell_b;
         (pieces[second].row, pieces[second].col) = cell_a;
-        for k in [first, second] {
-            let at = crate::model::grid::corner_centre(pieces, *rows, *cols, overlap, &pieces[k]);
-            let p = &mut pieces[k];
-            (p.x, p.y) = at;
-            p.laid = p.image_centre();
-        }
-        Some(format!("{line}: swapped."))
+        place(pieces, &[first, second], *rows, *cols, overlap);
+        Some(format!("{line}: swapped.{note}"))
     }
 
     /// Side by side mode, 3 or more visible pieces (design D67): which scans continue each other? Every ordered pair is
@@ -145,26 +175,8 @@ impl Run<'_> {
         }
         *rows = cells.iter().map(|c| c.0 + 1).max().unwrap_or(1);
         *cols = cells.iter().map(|c| c.1 + 1).max().unwrap_or(1);
-        // hidden scans keep no old cell that a visible scan now takes: they go on a row of their own below (review R42)
-        let hidden: Vec<usize> = (0..pieces.len()).filter(|&i| !pieces[i].visible).collect();
-        let one_row = *rows == 1;
-        for (k, &i) in hidden.iter().enumerate() {
-            (pieces[i].row, pieces[i].col) = if one_row { (0, *cols + k) } else { (*rows, k) };
-        }
-        if !hidden.is_empty() {
-            if one_row {
-                *cols += hidden.len();
-            } else {
-                *rows += 1;
-                *cols = (*cols).max(hidden.len());
-            }
-        }
-        for &i in &owner {
-            let at = crate::model::grid::corner_centre(pieces, *rows, *cols, overlap, &pieces[i]);
-            let p = &mut pieces[i];
-            (p.x, p.y) = at;
-            p.laid = p.image_centre();
-        }
+        park_hidden(pieces, rows, cols);
+        place(pieces, &owner, *rows, *cols, overlap);
         let list = found.iter().map(|&(a, b)| format!("{} + {}", names[a], names[b])).collect::<Vec<_>>().join(", ");
         let widest = lines.iter().copied().max().unwrap_or(1);
         Some(format!(
@@ -184,7 +196,7 @@ impl Run<'_> {
     /// best order, every join sure, is taken only when it is cheaper than the grid order and its weakest join is
     /// clearly surer; else the order stays. The pieces take the cells in the order found and go back to the grid
     /// places. Turns kept, nothing slides. Returns the message line.
-    fn order_many(&mut self, pieces: &mut [Piece], seen: &[usize], rows: usize, cols: usize, overlap: f64) -> Option<String> {
+    fn order_many(&mut self, pieces: &mut [Piece], seen: &[usize], rows: &mut usize, cols: &mut usize, overlap: f64) -> Option<String> {
         let n = seen.len();
         if n > MAX_ORDER {
             return Some(format!("Order: {n} scans, more than {MAX_ORDER}: order kept."));
@@ -192,11 +204,12 @@ impl Run<'_> {
         // scan `s` is the piece in cell `s` now; `owner[s]` is its place in `pieces`
         let mut owner: Vec<usize> = seen.to_vec();
         owner.sort_by_key(|&i| (pieces[i].row, pieces[i].col));
-        let cells: Vec<(usize, usize)> = owner.iter().map(|&i| (pieces[i].row, pieces[i].col)).collect();
+        // a ragged shape (an L, a T, a hole) is packed into a grid first (design D76); a grid or one row stays
+        let unit_rows: Vec<usize> = owner.iter().map(|&i| pieces[i].row).collect();
+        let singles: Vec<Vec<usize>> = (0..n).map(|s| vec![s]).collect();
+        let cells = group::cells(&singles, &group::repack(&unit_rows), n);
+        let moved = owner.iter().zip(&cells).any(|(&i, &c)| (pieces[i].row, pieces[i].col) != c);
         let neighbours = Cells::new(&cells);
-        if neighbours.alone() {
-            return Some("Order: no scan touches another one on the grid: order kept.".to_string());
-        }
         let (across, down) = (neighbours.left.iter().any(Option::is_some), neighbours.above.iter().any(Option::is_some));
         let mut joins = Joins { right: vec![vec![None; n]; n], below: vec![vec![None; n]; n] };
         for a in 0..n {
@@ -215,27 +228,35 @@ impl Run<'_> {
         }
         let grid_order: Vec<usize> = (0..n).collect();
         let names = |order: &[usize]| order.iter().map(|&s| label_of(&pieces[owner[s]])).collect::<Vec<_>>().join(" ");
-        let Some((total, weakest, chosen)) = order::best(&neighbours, &joins, MIN_SURE) else {
-            return Some(format!("Order {}: no order with every join sure: kept.", names(&grid_order)));
+        let (line, chosen) = match order::best(&neighbours, &joins, MIN_SURE) {
+            None => (format!("Order {}: no order with every join sure", names(&grid_order)), grid_order.clone()),
+            Some((total, weakest, best)) => {
+                let keep = order::score(&neighbours, &joins, &grid_order);
+                let grid_text = keep.map_or("not testable".to_string(), |(c, s)| format!("cost {c:.1} weakest {s:.2}"));
+                let line = format!("Order {}: grid order {grid_text}, best order {} cost {total:.1} weakest {weakest:.2}", names(&grid_order), names(&best));
+                let better = keep.is_none_or(|(c, s)| total < c && weakest >= s + ORDER_MARGIN);
+                if best == grid_order || !better {
+                    (line, grid_order.clone())
+                } else {
+                    (line, best)
+                }
+            }
         };
-        let keep = order::score(&neighbours, &joins, &grid_order);
-        let grid_text = keep.map_or("not testable".to_string(), |(c, s)| format!("cost {c:.1} weakest {s:.2}"));
-        let line = format!("Order {}: grid order {grid_text}, best order {} cost {total:.1} weakest {weakest:.2}", names(&grid_order), names(&chosen));
-        let better = keep.is_none_or(|(c, s)| total < c && weakest >= s + ORDER_MARGIN);
-        if chosen == grid_order || !better {
+        let reordered = chosen != grid_order;
+        if !moved && !reordered {
             return Some(format!("{line}: kept."));
         }
         // cell `k` gets scan `chosen[k]`
         for (cell, &s) in cells.iter().zip(&chosen) {
             (pieces[owner[s]].row, pieces[owner[s]].col) = *cell;
         }
-        for &i in &owner {
-            let at = crate::model::grid::corner_centre(pieces, rows, cols, overlap, &pieces[i]);
-            let p = &mut pieces[i];
-            (p.x, p.y) = at;
-            p.laid = p.image_centre();
-        }
-        Some(format!("{line}: reordered."))
+        *rows = cells.iter().map(|c| c.0 + 1).max().unwrap_or(1);
+        *cols = cells.iter().map(|c| c.1 + 1).max().unwrap_or(1);
+        park_hidden(pieces, rows, cols);
+        place(pieces, &owner, *rows, *cols, overlap);
+        let what = if reordered { "reordered" } else { "kept" };
+        let packed = if moved { " Packed into a grid." } else { "" };
+        Some(format!("{line}: {what}.{packed}"))
     }
 
     /// Cost and sureness of the best join of `b` with `a` when `a` lies against `b` with its `side_a` side,
