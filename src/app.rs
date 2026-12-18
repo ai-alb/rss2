@@ -7,6 +7,7 @@ use std::time::Duration;
 use eframe::egui;
 
 use crate::align::job::Aligner;
+use crate::config;
 use crate::export::estimate::{self, Estimator, Outcome};
 use crate::export::job::{self, Exporter};
 use crate::export::plan::Plan;
@@ -18,7 +19,7 @@ use crate::model::sheet::Sheet;
 use crate::ui::piece::PieceAction;
 use crate::ui::export_card::EstimateView;
 use crate::ui::sidebar::{Action, Status, Tone};
-use crate::ui::{confirm, cursor, sidebar, stage};
+use crate::ui::{confirm, cursor, help, sidebar, stage};
 use crate::view::canvas::Canvas;
 
 pub struct App {
@@ -39,8 +40,8 @@ pub struct App {
     status: Status,
     /// The "remove all scans?" question is open.
     confirming: bool,
-    /// The Help window is open.
-    help_open: bool,
+    /// The Help window.
+    help: help::State,
     /// The keyboard shortcuts.
     keys: KeyMap,
 }
@@ -66,8 +67,8 @@ impl App {
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
             confirming: false,
-            help_open: false,
-            keys: KeyMap::default(),
+            help: help::State::default(),
+            keys: KeyMap::from_text(&config::read("keys.txt").unwrap_or_default()),
         }
     }
 
@@ -78,6 +79,13 @@ impl App {
 
     fn say(&mut self, text: impl Into<String>, tone: Tone) {
         self.status = Status { text: text.into(), tone };
+    }
+
+    /// Writes the changed keys to `keys.txt`; no file is left when every key is the shipped one.
+    fn save_keys(&mut self) {
+        if let Err(why) = config::write("keys.txt", &self.keys.to_text()) {
+            self.say(format!("Could not save the keys: {why}"), Tone::Bad);
+        }
     }
 
     fn undo(&mut self) {
@@ -334,10 +342,13 @@ impl eframe::App for App {
         for event in self.aligner.poll() {
             self.aligned(event);
         }
-        // Esc closes the Help window first and does nothing else then (html 1020-1024)
-        if self.help_open && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            self.help_open = false;
+        // Esc steps back in the Help window first (stop waiting for a key, leave the key list, close) and does
+        // nothing else then (html 1020-1024)
+        if self.help.open && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.help.escape();
         }
+        // a key cap waits for its key: the key is for the cap, no shortcut may act on it
+        let capturing = self.help.capturing();
         // Esc stops a running job (html: every long job)
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.exporter.busy() {
@@ -364,6 +375,7 @@ impl eframe::App for App {
 
         // Ctrl+Z, unless a number is being typed or the question is open
         let undo_key = !self.confirming
+            && !capturing
             && !ctx.text_edit_focused()
             && ui.input_mut(|i| {
                 let m = i.modifiers;
@@ -374,6 +386,7 @@ impl eframe::App for App {
         }
         // Ctrl+Y or Ctrl+Shift+Z (the redo key, or the undo key with Shift)
         let redo_key = !self.confirming
+            && !capturing
             && !ctx.text_edit_focused()
             && ui.input_mut(|i| {
                 i.consume_key(egui::Modifiers::COMMAND, self.keys.get(Act::Redo))
@@ -385,6 +398,7 @@ impl eframe::App for App {
         // `?` opens or closes the Help window, unless a number is being typed or the question is open
         let help = self.keys.get(Act::Help);
         let help_key = !self.confirming
+            && !capturing
             && !ctx.text_edit_focused()
             && ui.input(|i| {
                 i.events.iter().any(|e| {
@@ -395,22 +409,25 @@ impl eframe::App for App {
                 })
             });
         if help_key {
-            self.help_open = !self.help_open;
+            self.help.toggle();
         }
 
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let locked = self.aligner.busy() || self.exporter.busy();
         let estimate_view = self.estimate_view();
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, searched: &self.aligner.searched, estimate: &estimate_view };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, searched: &self.aligner.searched, estimate: &estimate_view, keys: &self.keys };
         let action = self.sidebar.show(ui, &mut self.sheet, &look);
         let working = self.working();
-        let free = !self.confirming && working.is_none();
+        let free = !self.confirming && working.is_none() && !capturing;
         let dropping = hovering && working.is_none() && !self.loader.busy();
-        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help_open, working.as_deref(), &self.keys);
+        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help, working.as_deref(), &mut self.keys);
         if stop {
             // only one of the two runs; a flag set on the idle one is cleared at its next start
             self.aligner.cancel();
             self.exporter.cancel();
+        }
+        if self.help.take_changed() {
+            self.save_keys();
         }
         if let Some(text) = self.canvas.fin.take_error() {
             self.say(text, Tone::Bad);

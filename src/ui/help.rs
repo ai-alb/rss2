@@ -1,8 +1,10 @@
 //! The Help window (html header menu 163-199, CSS 143-157, widened by design D42) and the button that opens it.
 //! The html header is gone, so the button sits at the top right of the stage. The window is centred, at most
 //! `MAX_SIDE` big, and scrolls. Four cards: Mouse, Keyboard, Modes, Tips; two columns when the window is wide.
-//! Esc, the Help key or a click outside closes it. Text: `help/text.rs`.
+//! Esc, the Help key or a click outside closes it. `Edit shortcuts` swaps the cards for the key list
+//! (`help/edit.rs`). Text: `help/text.rs`.
 
+mod edit;
 mod text;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
@@ -10,7 +12,7 @@ use eframe::egui::{self, vec2, Align, Align2, CursorIcon, Layout, Margin, Rect, 
 
 use self::text::{Cap, Row};
 use super::{theme, toolbar};
-use crate::keys::KeyMap;
+use crate::keys::{Act, KeyMap};
 
 /// Largest window (design D42: 760 x 600 pt).
 const MAX_SIDE: (f32, f32) = (760.0, 600.0);
@@ -42,8 +44,63 @@ const CAP_EXTRA: f32 = 16.0;
 /// A key list wider than this share of the card goes above its text instead of beside it.
 const KEY_SHARE: f32 = 0.45;
 
-/// Shows the Help button at the top right of `stage` and, while `open`, the window under it.
-pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool, map: &KeyMap) {
+/// What the Help window is doing.
+#[derive(Default)]
+pub struct State {
+    /// The window is open.
+    pub open: bool,
+    /// The key list is shown instead of the cards.
+    editing: bool,
+    /// The action whose cap waits for a key.
+    capture: Option<Act>,
+    /// The line under a row of the key list.
+    note: Option<edit::Note>,
+    /// `Reset all keys` was clicked once and waits for the second click.
+    armed: bool,
+    /// A key changed: the app saves `keys.txt`.
+    changed: bool,
+}
+
+impl State {
+    /// A cap waits for a key: no other key may act.
+    pub fn capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    /// Opens or closes the window.
+    pub fn toggle(&mut self) {
+        self.open = !self.open;
+        if !self.open {
+            self.leave_edit();
+        }
+    }
+
+    /// Esc: one step back (stop waiting for a key, leave the key list, close).
+    pub fn escape(&mut self) {
+        if self.capture.take().is_some() {
+            self.note = None;
+        } else if self.editing {
+            self.leave_edit();
+        } else {
+            self.open = false;
+        }
+    }
+
+    /// True once after a key changed.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    fn leave_edit(&mut self) {
+        self.editing = false;
+        self.capture = None;
+        self.note = None;
+        self.armed = false;
+    }
+}
+
+/// Shows the Help button at the top right of `stage` and, while open, the window under it.
+pub fn show(ctx: &egui::Context, stage: Rect, state: &mut State, map: &mut KeyMap) {
     let chip = egui::Area::new(egui::Id::unique("help button"))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
@@ -52,15 +109,15 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool, map: &KeyMap) {
             toolbar::bar_frame()
                 .show(ui, |ui| {
                     ui.spacing_mut().interact_size.y = 32.0;
-                    toolbar::button(ui, None, "Help", *open, "Keyboard shortcuts and tips.")
+                    toolbar::button(ui, None, "Help", state.open, "Keyboard shortcuts and tips.")
                 })
                 .inner
         });
     let chip_rect = chip.response.rect;
     if chip.inner {
-        *open = !*open;
+        state.toggle();
     }
-    if !*open {
+    if !state.open {
         return;
     }
     let shadow = egui::Shadow { offset: [0, 14], blur: 36, spread: 0, color: egui::Color32::from_black_alpha(128) };
@@ -76,7 +133,7 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool, map: &KeyMap) {
         (screen.height() - 2.0 * MARGIN).clamp(MIN_SIDE.1, MAX_SIDE.1),
     );
     let inner = vec2(outer.x - 2.0 * PAD_X - 2.0, outer.y - 2.0 * PAD_Y - 2.0);
-    let mut close = false;
+    let mut header = Header::None;
     let window = egui::Window::new("Help")
         .id(egui::Id::unique("help window"))
         .title_bar(false)
@@ -87,29 +144,50 @@ pub fn show(ctx: &egui::Context, stage: Rect, open: &mut bool, map: &KeyMap) {
         .show(ctx, |ui| {
             ui.set_height(inner.y);
             ui.set_width(inner.x);
-            close = title_row(ui);
+            header = title_row(ui, state.editing);
             ui.add_space(8.0);
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| cards(ui, map));
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                if state.editing {
+                    edit::view(ui, state, map);
+                } else {
+                    cards(ui, map);
+                }
+            });
         });
     if let Some(window) = window {
         let inside = window.response.rect;
         let outside = ctx.input(|i| {
             i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !inside.contains(p) && !chip_rect.contains(p))
         });
-        if outside || close {
-            *open = false;
+        if outside || header == Header::Close {
+            state.open = false;
+            state.leave_edit();
+        } else if header == Header::Edit {
+            state.editing = true;
+        } else if header == Header::Back {
+            state.leave_edit();
         }
     }
 }
 
-/// The title and the close cross. True when the cross was clicked.
-fn title_row(ui: &mut egui::Ui) -> bool {
-    let mut clicked = false;
+/// What was clicked in the title row.
+#[derive(Clone, Copy, PartialEq)]
+enum Header {
+    None,
+    Close,
+    Edit,
+    Back,
+}
+
+/// The title, `Edit shortcuts` (or `Back` in the key list) and the close cross.
+fn title_row(ui: &mut egui::Ui, editing: bool) -> Header {
+    let mut clicked = Header::None;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Help").font(theme::semibold(TITLE)).color(theme::TEXT));
+        let title = if editing { "Edit shortcuts" } else { "Help" };
+        ui.label(RichText::new(title).font(theme::semibold(TITLE)).color(theme::TEXT));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-            let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Close (Esc)");
+            let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Close");
             if response.hovered() {
                 ui.painter().rect_filled(rect, 6, theme::SURF3);
             }
@@ -118,10 +196,32 @@ fn title_row(ui: &mut egui::Ui) -> bool {
             let stroke = Stroke::new(1.6, color);
             ui.painter().line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], stroke);
             ui.painter().line_segment([c + vec2(-5.0, 5.0), c + vec2(5.0, -5.0)], stroke);
-            clicked = response.clicked();
+            if response.clicked() {
+                clicked = Header::Close;
+            }
+            ui.add_space(4.0);
+            let (text, tip, result) = if editing {
+                ("Back", "Back to the help (Esc)", Header::Back)
+            } else {
+                ("Edit shortcuts", "Change the keys.", Header::Edit)
+            };
+            if text_button(ui, text).on_hover_text(tip).clicked() {
+                clicked = result;
+            }
         });
     });
     clicked
+}
+
+/// A small button with text only.
+fn text_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let width = ui.painter().layout_no_wrap(text.to_owned(), theme::regular(12.04), theme::TEXT).size().x + 24.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let fill = if response.hovered() { theme::SURF3 } else { theme::SURF2 };
+    ui.painter().rect(rect, 8.0, fill, Stroke::new(1.0, theme::LINE2), egui::StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::regular(12.04), theme::TEXT);
+    response
 }
 
 /// The four cards: two columns when wide, else one under the other.
@@ -237,7 +337,7 @@ fn keys_width(ui: &egui::Ui, list: &[Cap]) -> f32 {
 /// Draws the caps in order. `reversed`: the layout runs right to left, so the list goes backwards.
 fn caps(ui: &mut egui::Ui, list: &[Cap], reversed: bool) {
     ui.spacing_mut().item_spacing.x = 4.0;
-    let mut one = |ui: &mut egui::Ui, c: &Cap| match c {
+    let one = |ui: &mut egui::Ui, c: &Cap| match c {
         Cap::Sep(t) => {
             ui.label(RichText::new(*t).size(BODY).color(theme::MUTED));
         }

@@ -52,6 +52,8 @@ pub struct Look<'a> {
     pub searched: &'a str,
     /// The size estimate of the Export card.
     pub estimate: &'a export_card::EstimateView,
+    /// The keyboard shortcuts, for the hints on the buttons.
+    pub keys: &'a crate::keys::KeyMap,
 }
 
 /// What the user asked for in the sidebar.
@@ -169,7 +171,7 @@ impl Sidebar {
                         if i == 0 {
                             scans_body(ui, &mut self.map, sheet, look, &mut action);
                         } else if i == 1 {
-                            align_card::body(ui, &mut self.align, sheet, look.searched, &mut action);
+                            align_card::body(ui, &mut self.align, sheet, look.searched, look.keys, &mut action);
                         } else if i == 2 {
                             whole_card::body(ui, sheet, look, &mut self.turn_deg, &mut action);
                         } else {
@@ -336,13 +338,13 @@ pub fn delete_button(ui: &mut egui::Ui, rect: Rect, icon: Option<glyph::Glyph>, 
 }
 
 /// Button with the undo arrow, greyed out while there is nothing to undo.
-pub(super) fn undo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> bool {
-    history_button(ui, rect, "Undo", glyph::Glyph::Undo, "Ctrl+Z", last)
+pub(super) fn undo_button(ui: &mut egui::Ui, rect: Rect, key: &str, last: Option<&str>) -> bool {
+    history_button(ui, rect, "Undo", glyph::Glyph::Undo, key, last)
 }
 
 /// Button with the redo arrow, greyed out while there is nothing to redo.
-pub(super) fn redo_button(ui: &mut egui::Ui, rect: Rect, last: Option<&str>) -> bool {
-    history_button(ui, rect, "Redo", glyph::Glyph::Redo, "Ctrl+Y", last)
+pub(super) fn redo_button(ui: &mut egui::Ui, rect: Rect, key: &str, last: Option<&str>) -> bool {
+    history_button(ui, rect, "Redo", glyph::Glyph::Redo, key, last)
 }
 
 fn history_button(ui: &mut egui::Ui, rect: Rect, name: &str, mark: glyph::Glyph, key: &str, last: Option<&str>) -> bool {

@@ -3,6 +3,7 @@
 mod align;
 mod app;
 mod autofix;
+mod config;
 mod diag;
 mod export;
 mod finish;

@@ -8,12 +8,13 @@ use super::piece::{button, columns, labelled, number_with, Wheel};
 use super::sidebar::{redo_button, tint_button, undo_button, Action};
 use super::{glyph, theme};
 use crate::align::Params;
+use crate::keys::{self, Act, KeyMap};
 use crate::model::sheet::Sheet;
 
 /// Html `#range`.
 const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Normal (\u{b1}20 %)"), (0.35, "Wide (\u{b1}35 %)")];
 
-pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, searched: &str, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, searched: &str, keys: &KeyMap, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
     let row = columns(ui, 1);
     let tip = "Rotate every piece upright, align all pieces, then straighten the result.";
@@ -30,10 +31,12 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, searched: &st
         *action = Some(Action::AlignAll);
     }
     let row = columns(ui, 2);
-    if undo_button(ui, row[0], sheet.undo_label()) {
+    let undo_key = format!("Ctrl+{}", keys::label(keys.get(Act::Undo)));
+    let redo_key = format!("Ctrl+{}", keys::label(keys.get(Act::Redo)));
+    if undo_button(ui, row[0], &undo_key, sheet.undo_label()) {
         *action = Some(Action::Undo);
     }
-    if redo_button(ui, row[1], sheet.redo_label()) {
+    if redo_button(ui, row[1], &redo_key, sheet.redo_label()) {
         *action = Some(Action::Redo);
     }
     let tip = "Let the aligner also correct small tilts (up to Max tilt) while matching.";

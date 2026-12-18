@@ -20,7 +20,7 @@ pub enum Tool {
 
 /// Shows the toolbar at the top left of the stage. Mode and outlines change in place. `locked`: a job
 /// runs, nothing here takes input, Alt + wheel included.
-pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bool, locked: bool) -> Option<Tool> {
+pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bool, locked: bool, fit_tip: &str) -> Option<Tool> {
     let mut tool = None;
     let frame = bar_frame();
     egui::Area::new(egui::Id::unique("view toolbar"))
@@ -42,8 +42,7 @@ pub fn show(ctx: &egui::Context, stage: Rect, mode: &mut Mode, outlines: &mut bo
                         *outlines = !*outlines;
                     }
                     separator(ui);
-                    let fit = "Fit the whole layout in the window (F).";
-                    if button(ui, Some(glyph::Glyph::Fit), "Fit", false, fit) {
+                    if button(ui, Some(glyph::Glyph::Fit), "Fit", false, fit_tip) {
                         tool = Some(Tool::Fit);
                     }
                     if button(ui, None, "\u{2212}", false, "Zoom out") {
