@@ -36,6 +36,10 @@ impl App {
             self.say("Wait for the export to finish.", Tone::Plain);
             return;
         }
+        // Side by side (design D66): Reorder first flows any layout into one row (a column stays), cell order kept
+        if all && self.sidebar.align.butt {
+            self.sheet.flow_line();
+        }
         let targets: Vec<u32> = if all {
             let mut visible: Vec<&Piece> = self.sheet.pieces.iter().filter(|p| p.visible).collect();
             visible.sort_by_key(|p| (p.row, p.col));

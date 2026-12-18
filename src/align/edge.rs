@@ -160,7 +160,8 @@ impl Run<'_> {
         if na.min(nb) < 32 {
             return None;
         }
-        let reach = ((ORDER_REACH * na.max(nb) as f64).ceil() as i64).max(4);
+        // every shift where the shorter strip lies inside the longer one (design D65, D66): scans of unequal size
+        let reach = ((ORDER_REACH * na.max(nb) as f64).ceil() as i64).max((na - nb).abs() / 2 + 4).max(4);
         let curve = strip::curve(&sa, &sb, (na - nb) / 2, reach, SHARE);
         let (_, sure) = strip::lowest(&curve, APART)?;
         let cost = curve.iter().map(|&(_, c)| c).fold(f64::INFINITY, f64::min);
