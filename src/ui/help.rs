@@ -10,7 +10,7 @@ mod text;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, vec2, Align, Align2, CursorIcon, Layout, Margin, Rect, RichText, Sense, Stroke};
 
-use self::text::{Cap, Row};
+use self::text::Row;
 use super::{theme, toolbar};
 use crate::keys::{Act, KeyMap};
 
@@ -41,7 +41,7 @@ const TITLE: f32 = 18.0;
 const KEY_GAP: f32 = 12.0;
 /// Key cap padding 7 x 2 plus border 1 x 2 (`kbd` CSS 154).
 const CAP_EXTRA: f32 = 16.0;
-/// A key list wider than this share of the card goes above its text instead of beside it.
+/// The key column is at most this share of the card; a longer key list wraps inside it.
 const KEY_SHARE: f32 = 0.45;
 
 /// What the Help window is doing.
@@ -284,30 +284,25 @@ fn keyboard(ui: &mut egui::Ui, map: &KeyMap) {
     ui.add(egui::Label::new(RichText::new(text::KEY_NOTE).size(BODY - 1.5).color(theme::MUTED)).wrap());
 }
 
-/// Html `.keys`: short key lists right-aligned in one column, what they do beside it. A long list goes
-/// above its text.
+/// Html `.keys`: one key column, the same width for every row, left-aligned; what the row does beside it.
+/// A long key list wraps inside its column.
 fn rows(ui: &mut egui::Ui, list: &[Row]) {
     let width = ui.available_width();
     let limit = width * KEY_SHARE;
-    let key_w = list.iter().map(|r| keys_width(ui, &r.caps)).filter(|w| *w <= limit).fold(0.0, f32::max);
+    let key_w = list.iter().map(|r| keys_width(ui, &r.caps)).fold(0.0, f32::max).min(limit);
     for r in list {
-        if keys_width(ui, &r.caps) <= limit {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                ui.allocate_ui_with_layout(vec2(key_w, 0.0), Layout::right_to_left(Align::Center), |ui| {
-                    ui.set_width(key_w);
-                    caps(ui, &r.caps, true);
-                });
-                ui.add_space(KEY_GAP);
-                ui.allocate_ui(vec2((width - key_w - KEY_GAP).max(40.0), 0.0), |ui| what(ui, &r.what));
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(vec2(key_w, 0.0), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                ui.set_width(key_w);
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for c in &r.caps {
+                    kbd(ui, c);
+                }
             });
-        } else {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 3.0;
-                ui.horizontal(|ui| caps(ui, &r.caps, false));
-                what(ui, &r.what);
-            });
-        }
+            ui.add_space(KEY_GAP);
+            ui.allocate_ui(vec2((width - key_w - KEY_GAP).max(40.0), 0.0), |ui| what(ui, &r.what));
+        });
     }
 }
 
@@ -338,35 +333,9 @@ fn cap_width(ui: &egui::Ui, text: &str) -> f32 {
 }
 
 /// Natural width of a key list (4 px gap).
-fn keys_width(ui: &egui::Ui, list: &[Cap]) -> f32 {
-    let widths: f32 = list
-        .iter()
-        .map(|c| match c {
-            Cap::Sep(t) => ui.painter().layout_no_wrap((*t).to_owned(), theme::regular(BODY), theme::MUTED).size().x,
-            Cap::Key(t) => cap_width(ui, t),
-        })
-        .sum();
+fn keys_width(ui: &egui::Ui, list: &[String]) -> f32 {
+    let widths: f32 = list.iter().map(|t| cap_width(ui, t)).sum();
     widths + 4.0 * list.len().saturating_sub(1) as f32
-}
-
-/// Draws the caps in order. `reversed`: the layout runs right to left, so the list goes backwards.
-fn caps(ui: &mut egui::Ui, list: &[Cap], reversed: bool) {
-    ui.spacing_mut().item_spacing.x = 4.0;
-    let one = |ui: &mut egui::Ui, c: &Cap| match c {
-        Cap::Sep(t) => {
-            ui.label(RichText::new(*t).size(BODY).color(theme::MUTED));
-        }
-        Cap::Key(t) => kbd(ui, t),
-    };
-    if reversed {
-        for c in list.iter().rev() {
-            one(ui, c);
-        }
-    } else {
-        for c in list {
-            one(ui, c);
-        }
-    }
 }
 
 /// One key cap: monospace, border 1 px with 2 px at the bottom (html `kbd`).
