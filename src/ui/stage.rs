@@ -23,6 +23,7 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let area = ui.max_rect();
         let ppp = f64::from(ui.ctx().pixels_per_point());
+        canvas.keep_centre(area);
         // the Help button is there with or without scans
         super::help::show(ui.ctx(), area, help, map);
         if sheet.pieces.is_empty() {

@@ -47,13 +47,15 @@ pub struct Canvas {
     /// Level and plumb lines over the stage.
     pub grid: bool,
     drag: Option<Drag>,
+    /// The size of the stage in the last frame, for `keep_centre`.
+    size: Option<(f32, f32)>,
     /// The Final look: its render and picture.
     pub fin: Fin,
 }
 
 impl Canvas {
     pub fn new() -> Self {
-        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, cropping: false, framing: false, turning: false, grid: false, drag: None, fin: Fin::new() }
+        Self { view: View::default(), mode: Mode::SeeThrough, outlines: true, fit_wanted: false, cropping: false, framing: false, turning: false, grid: false, drag: None, size: None, fin: Fin::new() }
     }
 
     /// True while the mouse holds something on the canvas.
@@ -107,6 +109,18 @@ impl Canvas {
         match &self.drag {
             Some(Drag::Turn { turn, .. }) => Some(turn.total),
             _ => None,
+        }
+    }
+
+    /// Call every frame with the stage. When the stage gets bigger or smaller (window maximised or restored,
+    /// sidebar shown or hidden) the sheet point in the middle of the stage stays in the middle. The view
+    /// counts from the top left of the stage, so without this a centred sheet would keep its distance from
+    /// the left and top edge and land off centre.
+    pub fn keep_centre(&mut self, stage: Rect) {
+        let now = (stage.width(), stage.height());
+        if let Some((w, h)) = self.size.replace(now) {
+            self.view.x += f64::from(now.0 - w) / 2.0;
+            self.view.y += f64::from(now.1 - h) / 2.0;
         }
     }
 
