@@ -72,18 +72,29 @@ fn runs(unit_rows: &[usize]) -> Vec<usize> {
     runs
 }
 
-/// Rows as they lie, packed into a grid (design D76): every row full except the last, which may be shorter. Row
+/// Rows as they lie, packed into a grid (design D76, D77): every row full except the last, which may be shorter. Row
 /// width = the widest row now. A shape that is a grid already (one column, 2 x 4, 3 + 2) stays; a ragged one (an L,
-/// a T, a hole) refills the rows in reading order: rows of 1, 1, 3 give 3 + 2.
+/// a T, a hole) refills the rows in reading order: rows of 1, 1, 3 units give 3 + 2. One unit left alone on the last
+/// row (3 + 1) becomes a rectangle when the units split into full rows of 2 or more (4 units: 2 + 2).
 fn pack(runs: &[usize]) -> Vec<usize> {
     let n: usize = runs.iter().sum();
     let wide = runs.iter().copied().max().unwrap_or(0);
-    if wide == 0 || runs[..runs.len() - 1].iter().all(|&r| r == wide) {
+    if wide == 0 {
         return runs.to_vec();
     }
-    let mut out = vec![wide; n / wide];
-    if n % wide > 0 {
-        out.push(n % wide);
+    let mut out = if runs[..runs.len() - 1].iter().all(|&r| r == wide) {
+        runs.to_vec()
+    } else {
+        let mut rows = vec![wide; n / wide];
+        if n % wide > 0 {
+            rows.push(n % wide);
+        }
+        rows
+    };
+    if out.last() == Some(&1) && out.len() > 1 {
+        if let Some(k) = (2..=wide).rev().find(|k| n % k == 0) {
+            out = vec![k; n / k];
+        }
     }
     out
 }
@@ -204,8 +215,13 @@ mod tests {
         assert_eq!(shape(&[0, 1, 2, 2, 2]), vec![3, 2]);
         // a T (3, 1, 1), 1 + 3, a short row in the middle: all packed
         assert_eq!(shape(&[0, 0, 0, 1, 2]), vec![3, 2]);
-        assert_eq!(shape(&[0, 1, 1, 1]), vec![3, 1]);
+        assert_eq!(shape(&[0, 1, 1, 1]), vec![2, 2]);
         assert_eq!(shape(&[0, 0, 1, 2, 2]), vec![2, 2, 1]);
+        // 3 groups on one row + 1 below: 2 x 2; 5 + 1: 3 + 3; a lone unit that no rectangle takes stays
+        assert_eq!(shape(&[0, 0, 0, 1]), vec![2, 2]);
+        assert_eq!(shape(&[0, 0, 0, 0, 0, 1]), vec![3, 3]);
+        assert_eq!(shape(&[0, 0, 0, 1, 1, 1, 2]), vec![3, 3, 1]);
+        assert_eq!(shape(&[0, 0, 1]), vec![2, 1]);
         // a grid already: kept
         assert_eq!(shape(&[0, 1, 2, 3]), vec![1, 1, 1, 1]);
         assert_eq!(shape(&[0, 0, 1, 1, 2]), vec![2, 2, 1]);
@@ -214,6 +230,7 @@ mod tests {
         assert_eq!(repack(&[0, 0, 0]), vec![3]);
         assert_eq!(repack(&[0, 0, 1, 1, 2]), vec![2, 2, 1]);
         assert_eq!(repack(&[0, 1, 2, 2, 2]), vec![3, 2]);
+        assert_eq!(repack(&[0, 0, 0, 1]), vec![2, 2]);
         assert!(repack(&[]).is_empty());
     }
 
