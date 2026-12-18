@@ -493,9 +493,15 @@ impl eframe::App for App {
         if self.sidebar.align.butt != self.was_butt {
             self.was_butt = self.sidebar.align.butt;
             self.canvas.outlines = !self.was_butt;
-            // Side by side (design D75): the layout stays (row, column or grid), the scans settle on their cells
-            if self.was_butt {
-                self.sheet.start_side_by_side();
+            // either way (design D81): the scans go back to the way they were loaded and the mode lays them out as a
+            // fresh load, Auto-Fix All & Align after it when it runs after a load
+            if !self.sheet.pieces.is_empty() {
+                self.canvas.end_modes();
+                self.sheet.refresh(self.was_butt);
+                self.canvas.fit_wanted = true;
+                if self.sheet.pieces.len() > 1 && self.sidebar.align.auto_load {
+                    self.auto_fix(&ctx, true);
+                }
             }
         }
         let working = self.working();

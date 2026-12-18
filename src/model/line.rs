@@ -1,5 +1,5 @@
-//! Side by side layout on the sheet: moving a scan to a cell, placing every scan on its cell, settling the scans when
-//! the mode is switched on, dropping a scan after a drag (designs D61 to D75). Split from `sheet.rs` (review R38).
+//! Side by side layout on the sheet: moving a scan to a cell, placing every scan on its cell, starting a fresh layout when
+//! the mode is switched, dropping a scan after a drag (designs D61 to D81). Split from `sheet.rs` (review R38).
 
 use std::sync::Arc;
 
@@ -106,7 +106,7 @@ impl Sheet {
     }
 
     /// Side by side: pieces that lie off their cell (left there by the Overlap mode, say) go back to it, touching.
-    /// One undo step, none when nothing moves. Called when the mode is switched on and before an export.
+    /// One undo step, none when nothing moves. Called before an export.
     pub fn settle(&mut self) {
         let off = (0..self.pieces.len()).any(|i| {
             let p = &self.pieces[i];
@@ -116,14 +116,6 @@ impl Sheet {
         if off {
             self.remember("side by side");
             self.place_all();
-        }
-    }
-
-    /// Side by side was switched on (design D75): the layout stays as it is, one row, one column or a grid; the cells
-    /// do not change. Scans that lie off their cell go back to it, touching. One undo step, none when nothing moves.
-    pub fn start_side_by_side(&mut self) {
-        if self.pieces.len() >= 2 {
-            self.settle();
         }
     }
 
