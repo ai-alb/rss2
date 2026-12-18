@@ -210,6 +210,7 @@ fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) 
         Some(found) => Ok(found),
         None => {
             let result = run.align(&piece, &anchors, &name, false);
+            let result = run.strip_fits(result, &piece, &anchors);
             run.or_edge(result, &piece, &anchors)
         }
     };
@@ -322,6 +323,7 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], auto: bool, send:
             Some(found) => Ok(found),
             None => {
                 let result = if fast { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
+                let result = run.strip_fits(result, &piece, &anchors);
                 run.or_edge(result, &piece, &anchors)
             }
         };

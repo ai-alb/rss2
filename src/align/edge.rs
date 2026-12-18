@@ -107,6 +107,34 @@ impl Run<'_> {
         }
     }
 
+    /// Thin overlap mode: a strip match must put the piece where it touches a placed neighbour, or overlaps it
+    /// by up to `THIN_MAX` percent. Pieces with no strip can match by chance far from the cut; such a place is
+    /// refused and the edge match gets its turn. Only "does not touch" for every neighbour refuses; any other
+    /// verdict (tilted, not facing) cannot be judged here and the result is kept.
+    pub fn strip_fits(&self, result: Result<Found, Fail>, b: &Piece, anchors: &[Piece]) -> Result<Found, Fail> {
+        let found = match result {
+            Ok(found) => found,
+            Err(e) => return Err(e),
+        };
+        if !self.params.thin || found.edge || anchors.is_empty() {
+            return Ok(found);
+        }
+        let mut moved = b.clone();
+        (moved.x, moved.y, moved.rot) = (found.x, found.y, found.rot);
+        let mut apart = 0;
+        for a in anchors {
+            match Pair::new(a, &moved) {
+                Ok(_) => return Ok(found),
+                Err(why) if why == "the pieces do not touch" => apart += 1,
+                Err(_) => return Ok(found),
+            }
+        }
+        if apart == anchors.len() {
+            return Err(Fail::Why("the strip match put it away from its neighbour (no strip found)".to_string()));
+        }
+        Ok(found)
+    }
+
     /// Thin overlap mode: the edges first. Pieces cut from one picture touch, and the strip match can take a
     /// wrong place for them with a fair score. Only a clear edge result (0.6 or more) is taken here.
     pub fn edge_first(&mut self, b: &Piece, anchors: &[Piece]) -> Option<Found> {
