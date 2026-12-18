@@ -154,12 +154,12 @@ fn reset_button(ui: &mut egui::Ui, act: Act) -> bool {
     response.clicked()
 }
 
-/// `Reset all keys` (asks with a second click) and where the keys are kept.
+/// `Reset keys and settings` (asks with a second click) and where they are kept.
 fn footer(ui: &mut egui::Ui, state: &mut State, map: &mut KeyMap) {
     ui.horizontal(|ui| {
-        let changed = !map.is_default();
-        let text = if state.armed { "Click again to reset all keys" } else { "Reset all keys" };
-        let (rect, response) = ui.allocate_exact_size(vec2(210.0, 32.0), Sense::click());
+        let changed = !map.is_default() || state.settings_changed;
+        let text = if state.armed { "Click again to reset keys and settings" } else { "Reset keys and settings" };
+        let (rect, response) = ui.allocate_exact_size(vec2(260.0, 32.0), Sense::click());
         let response = response.on_hover_cursor(if changed { CursorIcon::PointingHand } else { CursorIcon::Default });
         let hot = changed && (response.hovered() || state.armed);
         let fill = if hot { theme::mix(theme::ERR, theme::SURF2, 0.14) } else { theme::SURF2 };
@@ -170,6 +170,7 @@ fn footer(ui: &mut egui::Ui, state: &mut State, map: &mut KeyMap) {
         if changed && response.clicked() {
             if state.armed {
                 map.reset_all();
+                state.reset_settings = state.settings_changed;
                 state.armed = false;
                 state.capture = None;
                 state.note = None;
@@ -181,7 +182,7 @@ fn footer(ui: &mut egui::Ui, state: &mut State, map: &mut KeyMap) {
             state.armed = false;
         }
     });
-    let place = config::dir().map_or_else(|| "the Windows settings folder".to_owned(), |d| d.join("keys.txt").display().to_string());
-    let note = format!("Changed keys are saved in {place}.");
+    let place = config::dir().map_or_else(|| "the Windows settings folder".to_owned(), |d| d.display().to_string());
+    let note = format!("Changed keys (keys.txt) and settings (settings.txt) are saved in {place}.");
     ui.add(egui::Label::new(RichText::new(note).size(BODY - 1.5).color(theme::MUTED)).wrap());
 }

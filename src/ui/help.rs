@@ -59,6 +59,10 @@ pub struct State {
     armed: bool,
     /// A key changed: the app saves `keys.txt`.
     changed: bool,
+    /// Some Export or Align value differs from the default (set by the app each frame).
+    pub settings_changed: bool,
+    /// The reset button was confirmed: the app puts the Export and Align cards back.
+    reset_settings: bool,
 }
 
 impl State {
@@ -84,6 +88,11 @@ impl State {
         } else {
             self.open = false;
         }
+    }
+
+    /// True once after the settings reset was confirmed.
+    pub fn take_reset_settings(&mut self) -> bool {
+        std::mem::take(&mut self.reset_settings)
     }
 
     /// True once after a key changed.
@@ -224,7 +233,7 @@ fn text_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     response
 }
 
-/// The four cards: two columns when wide, else one under the other.
+/// The five cards: two columns when wide, else one under the other.
 fn cards(ui: &mut egui::Ui, map: &KeyMap) {
     ui.spacing_mut().item_spacing.y = GAP;
     if ui.available_width() >= WIDE {
@@ -232,6 +241,7 @@ fn cards(ui: &mut egui::Ui, map: &KeyMap) {
         ui.columns(2, |cols| {
             card(&mut cols[0], "Mouse", |ui| rows(ui, &text::mouse()));
             card(&mut cols[0], "Modes", |ui| notes(ui, &text::modes(map)));
+            card(&mut cols[0], "Buttons", |ui| notes(ui, &buttons()));
             card(&mut cols[1], "Keyboard", |ui| keyboard(ui, map));
             card(&mut cols[1], "Tips", |ui| notes(ui, &tips()));
         });
@@ -239,12 +249,17 @@ fn cards(ui: &mut egui::Ui, map: &KeyMap) {
         card(ui, "Mouse", |ui| rows(ui, &text::mouse()));
         card(ui, "Keyboard", |ui| keyboard(ui, map));
         card(ui, "Modes", |ui| notes(ui, &text::modes(map)));
+        card(ui, "Buttons", |ui| notes(ui, &buttons()));
         card(ui, "Tips", |ui| notes(ui, &tips()));
     }
 }
 
 fn tips() -> Vec<(String, String)> {
     text::TIPS.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect()
+}
+
+fn buttons() -> Vec<(String, String)> {
+    text::BUTTONS.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect()
 }
 
 /// A card: heading, then the content, full width.

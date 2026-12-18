@@ -14,7 +14,7 @@ mod search;
 use crate::model::piece::{Bounds, Piece};
 
 /// The alignment settings of the Align card (html 271, 284-286).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Params {
     /// "Also correct rotation".
     pub rotate: bool,

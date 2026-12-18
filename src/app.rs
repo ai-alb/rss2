@@ -44,6 +44,8 @@ pub struct App {
     help: help::State,
     /// The keyboard shortcuts.
     keys: KeyMap,
+    /// Keeps `settings.txt` equal to the Export and Align cards.
+    saver: crate::settings::Saver,
 }
 
 mod align;
@@ -54,8 +56,13 @@ use auto::Auto;
 
 impl App {
     pub fn new() -> Self {
+        let (export, align) = crate::settings::load();
+        let saver = crate::settings::Saver::new(&export, &align);
+        let mut sidebar = sidebar::Sidebar::new();
+        sidebar.export = export;
+        sidebar.align = align;
         Self {
-            sidebar: sidebar::Sidebar::new(),
+            sidebar,
             sheet: Sheet::new(),
             canvas: Canvas::new(),
             loader: Loader::new(),
@@ -69,6 +76,7 @@ impl App {
             confirming: false,
             help: help::State::default(),
             keys: KeyMap::from_text(&config::read("keys.txt").unwrap_or_default()),
+            saver,
         }
     }
 
@@ -420,6 +428,7 @@ impl eframe::App for App {
         let working = self.working();
         let free = !self.confirming && working.is_none() && !capturing;
         let dropping = hovering && working.is_none() && !self.loader.busy();
+        self.help.settings_changed = self.saver.changed();
         let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export, dropping, &mut self.help, working.as_deref(), &mut self.keys);
         if stop {
             // only one of the two runs; a flag set on the idle one is cleared at its next start
@@ -428,6 +437,20 @@ impl eframe::App for App {
         }
         if self.help.take_changed() {
             self.save_keys();
+        }
+        if self.help.take_reset_settings() {
+            // the file name belongs to the job, not to the settings
+            let name = std::mem::take(&mut self.sidebar.export.name);
+            self.sidebar.export = crate::export::plan::Settings::new();
+            self.sidebar.export.name = name;
+            self.sidebar.align = crate::align::Params::default();
+            self.dpi_from_scans();
+        }
+        // a slider drag changes the value every frame: write when the pointer is up
+        if !ui.input(|i| i.pointer.any_down()) {
+            if let Err(why) = self.saver.sync(&self.sidebar.export, &self.sidebar.align) {
+                self.say(format!("Could not save the settings: {why}"), Tone::Bad);
+            }
         }
         if let Some(text) = self.canvas.fin.take_error() {
             self.say(text, Tone::Bad);

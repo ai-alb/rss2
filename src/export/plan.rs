@@ -25,7 +25,7 @@ pub enum Seam {
 const DPI: f64 = 300.0;
 
 /// The Export card (html 298-332). Defaults as in the html markup.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Settings {
     /// Output size relative to the layout.
     pub scale: f64,

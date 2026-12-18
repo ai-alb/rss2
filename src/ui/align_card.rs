@@ -12,7 +12,7 @@ use crate::keys::{self, Act, KeyMap};
 use crate::model::sheet::Sheet;
 
 /// Html `#range`.
-const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Normal (\u{b1}20 %)"), (0.35, "Wide (\u{b1}35 %)")];
+pub const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Normal (\u{b1}20 %)"), (0.35, "Wide (\u{b1}35 %)")];
 
 pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, searched: &str, keys: &KeyMap, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;

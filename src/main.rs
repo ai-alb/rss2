@@ -13,6 +13,7 @@ mod load;
 mod model;
 mod par;
 mod seams;
+mod settings;
 mod ui;
 mod view;
 
