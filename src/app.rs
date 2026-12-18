@@ -48,6 +48,8 @@ pub struct App {
     saver: crate::settings::Saver,
     /// The sidebar is hidden (design D50). Not saved.
     side_hidden: bool,
+    /// Side by side was on at the last frame (design D58): the outlines follow the mode when it changes.
+    was_butt: bool,
 }
 
 mod align;
@@ -80,6 +82,7 @@ impl App {
             keys: KeyMap::from_text(&config::read("keys.txt").unwrap_or_default()),
             saver,
             side_hidden: false,
+            was_butt: false,
         }
     }
 
@@ -467,6 +470,11 @@ impl eframe::App for App {
         } else {
             self.sidebar.show(ui, &mut self.sheet, &look)
         };
+        // side by side (design D58): the outlines would hide a gap between the scans, so they start off there
+        if self.sidebar.align.butt != self.was_butt {
+            self.was_butt = self.sidebar.align.butt;
+            self.canvas.outlines = !self.was_butt;
+        }
         let working = self.working();
         let free = !self.confirming && working.is_none() && !capturing;
         let dropping = hovering && working.is_none() && !self.loader.busy();
