@@ -8,6 +8,7 @@ use super::crop::Side;
 use super::frame::Frame;
 use super::grid::{self, MAX_SCANS};
 use super::piece::{Bounds, Crop, Piece};
+use super::snap;
 use super::undo::History;
 use crate::io::decode::Scan;
 
@@ -92,13 +93,12 @@ impl Sheet {
             return;
         }
         self.remember("move cell");
-        // a cell past the grid (design D62) makes the grid bigger
-        self.rows = self.rows.max(row + 1);
-        self.cols = self.cols.max(col + 1);
         if let Some(other) = self.pieces.iter_mut().find(|p| p.row == row && p.col == col) {
             (other.row, other.col) = old;
         }
         (self.pieces[at].row, self.pieces[at].col) = (row, col);
+        // a cell past the grid (design D62) makes the grid bigger; an empty row or column closes up (design D63)
+        (self.rows, self.cols) = grid::compact(&mut self.pieces);
     }
 
     /// Side by side (design D62): the piece is forced into a cell and the others rearrange. All scans on one row
@@ -133,7 +133,7 @@ impl Sheet {
                 p.row = k;
             }
         }
-        (self.rows, self.cols) = grid::trimmed(&self.pieces);
+        (self.rows, self.cols) = grid::compact(&mut self.pieces);
         self.place_all();
     }
 
@@ -151,31 +151,12 @@ impl Sheet {
         }
     }
 
-    /// Side by side (design D61): after a drag the piece takes the grid cell nearest to where it lies, a piece
-    /// already there takes its old cell, and every visible piece goes to its cell, so the scans touch. No undo
-    /// step of its own: the drag took one.
+    /// Side by side (design D61, D63): after a drag the piece takes the place nearest to where it lies (`snap.rs`):
+    /// a cell, where a piece already there takes its old cell, or a new row or column beside the other scans. Empty
+    /// rows and columns close up, and every visible piece goes to its cell, so the scans touch. No undo step of its
+    /// own: the drag took one.
     pub fn snap_to_cell(&mut self, id: u32) {
-        let Some(at) = self.pieces.iter().position(|p| p.id == id) else {
-            return;
-        };
-        let (x, y) = (self.pieces[at].x, self.pieces[at].y);
-        let old = (self.pieces[at].row, self.pieces[at].col);
-        let (mut cell, mut best) = (old, f64::MAX);
-        for row in 0..self.rows {
-            for col in 0..self.cols {
-                let (cx, cy) = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (row, col));
-                let d = (cx - x).hypot(cy - y);
-                if d < best {
-                    (cell, best) = ((row, col), d);
-                }
-            }
-        }
-        if cell != old {
-            if let Some(other) = self.pieces.iter_mut().find(|p| p.id != id && (p.row, p.col) == cell) {
-                (other.row, other.col) = old;
-            }
-            (self.pieces[at].row, self.pieces[at].col) = cell;
-        }
+        (self.rows, self.cols) = snap::drop_piece(&mut self.pieces, id, self.overlap);
         self.place_all();
     }
 
@@ -264,7 +245,7 @@ impl Sheet {
         self.pieces.retain(|p| p.id != id);
         self.images.remove(&id);
         self.sel = self.pieces.first().map(|p| p.id);
-        (self.rows, self.cols) = grid::trimmed(&self.pieces);
+        (self.rows, self.cols) = grid::compact(&mut self.pieces);
     }
 
     /// The box round the visible pieces.
@@ -333,6 +314,8 @@ impl Sheet {
             return skipped;
         }
         self.remember("add scans");
+        // an empty row or column is gone before the new scans take the free cells (design D63)
+        (self.rows, self.cols) = grid::compact(&mut self.pieces);
         let (rows, cols) = grid::grown(self.pieces.len() + take, self.rows, self.cols);
         self.rows = rows;
         self.cols = cols;
@@ -343,9 +326,7 @@ impl Sheet {
             };
             self.place(name, scan, row, col);
         }
-        let (rows, cols) = grid::trimmed(&self.pieces);
-        self.rows = rows;
-        self.cols = cols;
+        (self.rows, self.cols) = grid::compact(&mut self.pieces);
         skipped
     }
 

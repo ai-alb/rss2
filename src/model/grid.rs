@@ -40,6 +40,22 @@ pub fn trimmed(pieces: &[Piece]) -> (usize, usize) {
     (rows, cols)
 }
 
+/// Closes the gaps (design D63): the rows and columns that hold a piece are renumbered 0, 1, 2 without a hole,
+/// so an empty row or column is gone. Only the cell numbers change. Returns the new (rows, columns), as `trimmed`.
+pub fn compact(pieces: &mut [Piece]) -> (usize, usize) {
+    let mut rows: Vec<usize> = pieces.iter().map(|p| p.row).collect();
+    let mut cols: Vec<usize> = pieces.iter().map(|p| p.col).collect();
+    rows.sort_unstable();
+    rows.dedup();
+    cols.sort_unstable();
+    cols.dedup();
+    for p in pieces.iter_mut() {
+        p.row = rows.binary_search(&p.row).unwrap_or(0);
+        p.col = cols.binary_search(&p.col).unwrap_or(0);
+    }
+    trimmed(pieces)
+}
+
 /// Empty cells, row by row.
 pub fn free_cells(pieces: &[Piece], rows: usize, cols: usize) -> Vec<(usize, usize)> {
     let cells = (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c)));

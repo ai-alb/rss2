@@ -1,8 +1,9 @@
-//! Order test for Side by side mode (design D54 slice B, D55, D56, D59): pieces on one row or column of the grid,
-//! in which order do they join? The edges of the orders are compared; nothing slides.
+//! Order test for Side by side mode (design D54 slice B, D55, D56, D59, D63): the pieces on the cells of the grid, which
+//! scan goes in which cell? The edges of the orders are compared; nothing slides.
 
 use super::gray::Cache;
 use super::one::Run;
+use super::order::{self, Cells, Joins};
 use super::strip::{self, Plane, Side};
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
@@ -19,43 +20,8 @@ const MIN_SURE: f64 = 0.15;
 const ORDER_REACH: f64 = 0.10;
 /// The other order must be this much surer than the grid order to be taken.
 const ORDER_MARGIN: f64 = 0.15;
-/// The largest group whose orders are all tried (8! = 40320), design D59.
-const MAX_ORDER: usize = 8;
-
-/// Cost and sureness of the join `before -> after`, per ordered pair of a group (`None`: not testable).
-type Joins = Vec<Vec<Option<(f64, f64)>>>;
-
-/// Summed cost and weakest sureness of the joins along `order`; `None` when one join cannot be tested.
-fn score(joins: &Joins, order: &[usize]) -> Option<(f64, f64)> {
-    let (mut total, mut weakest) = (0.0, f64::INFINITY);
-    for pair in order.windows(2) {
-        let (cost, sure) = joins[pair[0]][pair[1]]?;
-        total += cost;
-        weakest = weakest.min(sure);
-    }
-    Some((total, weakest))
-}
-
-/// Tries every order; keeps the cheapest one in which every join is sure.
-fn search(joins: &Joins, order: &mut Vec<usize>, used: &mut [bool], best: &mut Option<(f64, f64, Vec<usize>)>) {
-    if order.len() == used.len() {
-        if let Some((total, weakest)) = score(joins, order) {
-            if weakest >= MIN_SURE && best.as_ref().is_none_or(|b| total < b.0) {
-                *best = Some((total, weakest, order.clone()));
-            }
-        }
-        return;
-    }
-    for k in 0..used.len() {
-        if !used[k] {
-            used[k] = true;
-            order.push(k);
-            search(joins, order, used, best);
-            order.pop();
-            used[k] = false;
-        }
-    }
-}
+/// The most scans whose orders are tried (design D59, D63); the search drops dear branches early.
+const MAX_ORDER: usize = 10;
 
 fn label_of(p: &Piece) -> String {
     format!("R{}C{}", p.row + 1, p.col + 1)
@@ -120,52 +86,58 @@ impl Run<'_> {
         Some(format!("{line}: swapped."))
     }
 
-    /// Side by side mode, 3 or more visible pieces (design D59): on one row or one column of the grid, in which
-    /// order do they join? The cost and sureness of every ordered pair are measured (as in `order_pair`), then
-    /// every order is tried. The best order, every join sure, is taken only when it is cheaper than the grid order
-    /// and its weakest join is clearly surer; else the order stays. The pieces take the occupied cells in the
-    /// order found and go back to the grid places. Turns kept, nothing slides. Returns the message line.
+    /// Side by side mode, 3 or more visible pieces (design D59, D63): which scan goes in which cell? The cells that
+    /// hold a scan are filled row by row; a cell joins the cell on its left and the cell above it. The cost and
+    /// sureness of every ordered pair are measured (as in `order_pair`), then the orders are tried (`order.rs`). The
+    /// best order, every join sure, is taken only when it is cheaper than the grid order and its weakest join is
+    /// clearly surer; else the order stays. The pieces take the cells in the order found and go back to the grid
+    /// places. Turns kept, nothing slides. Returns the message line.
     fn order_many(&mut self, pieces: &mut [Piece], seen: &[usize], rows: usize, cols: usize, overlap: f64) -> Option<String> {
         let n = seen.len();
         if n > MAX_ORDER {
             return Some(format!("Order: {n} scans, more than {MAX_ORDER}: order kept."));
         }
-        let mut cells: Vec<(usize, usize)> = seen.iter().map(|&i| (pieces[i].row, pieces[i].col)).collect();
-        cells.sort_unstable();
-        let horizontal = cells.iter().all(|c| c.0 == cells[0].0);
-        if !horizontal && !cells.iter().all(|c| c.1 == cells[0].1) {
-            return Some("Order: the scans are not on one row or one column: order kept.".to_string());
+        // scan `s` is the piece in cell `s` now; `owner[s]` is its place in `pieces`
+        let mut owner: Vec<usize> = seen.to_vec();
+        owner.sort_by_key(|&i| (pieces[i].row, pieces[i].col));
+        let cells: Vec<(usize, usize)> = owner.iter().map(|&i| (pieces[i].row, pieces[i].col)).collect();
+        let neighbours = Cells::new(&cells);
+        if neighbours.alone() {
+            return Some("Order: no scan touches another one on the grid: order kept.".to_string());
         }
-        let side = if horizontal { Side::Right } else { Side::Bottom };
-        // positions in `seen`, in grid order
-        let mut grid_order: Vec<usize> = (0..n).collect();
-        grid_order.sort_by_key(|&k| (pieces[seen[k]].row, pieces[seen[k]].col));
-        let mut joins: Joins = vec![vec![None; n]; n];
-        for k in 0..n {
-            for m in 0..n {
-                if k != m {
-                    let (a, b) = (pieces[seen[k]].clone(), pieces[seen[m]].clone());
-                    joins[k][m] = self.join_cost(&a, &b, side);
+        let (across, down) = (neighbours.left.iter().any(Option::is_some), neighbours.above.iter().any(Option::is_some));
+        let mut joins = Joins { right: vec![vec![None; n]; n], below: vec![vec![None; n]; n] };
+        for a in 0..n {
+            for b in 0..n {
+                if a == b {
+                    continue;
+                }
+                let (pa, pb) = (pieces[owner[a]].clone(), pieces[owner[b]].clone());
+                if across {
+                    joins.right[a][b] = self.join_cost(&pa, &pb, Side::Right);
+                }
+                if down {
+                    joins.below[a][b] = self.join_cost(&pa, &pb, Side::Bottom);
                 }
             }
         }
-        let names = |order: &[usize]| order.iter().map(|&k| label_of(&pieces[seen[k]])).collect::<Vec<_>>().join(" ");
-        let mut best = None;
-        search(&joins, &mut Vec::with_capacity(n), &mut vec![false; n], &mut best);
-        let Some((total, weakest, order)) = best else {
+        let grid_order: Vec<usize> = (0..n).collect();
+        let names = |order: &[usize]| order.iter().map(|&s| label_of(&pieces[owner[s]])).collect::<Vec<_>>().join(" ");
+        let Some((total, weakest, chosen)) = order::best(&neighbours, &joins, MIN_SURE) else {
             return Some(format!("Order {}: no order with every join sure: kept.", names(&grid_order)));
         };
-        let keep = score(&joins, &grid_order);
+        let keep = order::score(&neighbours, &joins, &grid_order);
         let grid_text = keep.map_or("not testable".to_string(), |(c, s)| format!("cost {c:.1} weakest {s:.2}"));
-        let line = format!("Order {}: grid order {grid_text}, best order {} cost {total:.1} weakest {weakest:.2}", names(&grid_order), names(&order));
+        let line = format!("Order {}: grid order {grid_text}, best order {} cost {total:.1} weakest {weakest:.2}", names(&grid_order), names(&chosen));
         let better = keep.is_none_or(|(c, s)| total < c && weakest >= s + ORDER_MARGIN);
-        if order == grid_order || !better {
+        if chosen == grid_order || !better {
             return Some(format!("{line}: kept."));
         }
-        for (cell, &k) in cells.iter().zip(&order) {
-            (pieces[seen[k]].row, pieces[seen[k]].col) = *cell;
+        // cell `k` gets scan `chosen[k]`
+        for (cell, &s) in cells.iter().zip(&chosen) {
+            (pieces[owner[s]].row, pieces[owner[s]].col) = *cell;
         }
-        for &i in seen {
+        for &i in &owner {
             let at = crate::model::grid::cell_centre(pieces, rows, cols, overlap, (pieces[i].row, pieces[i].col));
             let p = &mut pieces[i];
             (p.x, p.y) = at;
