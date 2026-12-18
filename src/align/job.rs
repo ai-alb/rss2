@@ -236,7 +236,7 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
         }
     };
     let arranged = began.elapsed();
-    // side by side: two pieces may have been added the wrong way round; only the order is tested, nothing slides
+    // side by side: pieces may have been added in the wrong order; only the order is tested, nothing slides
     if align && run.params.butt {
         if let Some(line) = run.order_pair(&mut done.pieces, done.rows, done.cols, grid.2) {
             send(Event::Failed(line));
