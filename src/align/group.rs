@@ -50,27 +50,47 @@ pub fn units(rank: &[usize], pairs: &[(usize, usize)]) -> Vec<Vec<usize>> {
     units
 }
 
-/// How many units go in a row: the shape nearest to the one the scans lie in now (`rows_now` x `cols_now` cells).
-/// One row stays one row; otherwise the row holds as many units as fit the columns now. One column of single scans
-/// stays one column.
-pub fn per_row(units: usize, scans: usize, rows_now: usize, cols_now: usize) -> usize {
-    if units == 0 {
-        return 1;
+/// How many units go in a row when the scans lie on one row now (design D71): a grid as square as the units
+/// allow, so 4 pairs lie 2 + 2.
+pub fn per_row(units: usize) -> usize {
+    let mut k = 1;
+    while k * k < units {
+        k += 1;
     }
-    if rows_now <= 1 {
-        return units;
-    }
-    let mean = scans as f64 / units as f64;
-    ((cols_now as f64 / mean).round() as usize).clamp(1, units)
+    k
 }
 
-/// The cell (row, column) of every scan when `k` units go in a row: the units in order, the scans of a unit on
-/// neighbouring cells of one row, left half first.
-pub fn cells(units: &[Vec<usize>], k: usize, scans: usize) -> Vec<(usize, usize)> {
+/// The shape of the result (design D71): how many units each row holds. `unit_rows[u]`: the row unit `u` lies on
+/// now, units in reading order. Scans on several rows now: every row keeps its units, so the shape on screen
+/// stays (pairs and singles on their row). One row now: a grid (`per_row`).
+pub fn shape(unit_rows: &[usize]) -> Vec<usize> {
+    let n = unit_rows.len();
+    let mut runs: Vec<usize> = Vec::new();
+    for (i, &row) in unit_rows.iter().enumerate() {
+        match runs.last_mut() {
+            Some(last) if i > 0 && row == unit_rows[i - 1] => *last += 1,
+            _ => runs.push(1),
+        }
+    }
+    if runs.len() > 1 || n == 0 {
+        return runs;
+    }
+    let k = per_row(n);
+    let mut out = vec![k; n / k];
+    if n % k > 0 {
+        out.push(n % k);
+    }
+    out
+}
+
+/// The cell (row, column) of every scan when `per_line[r]` units go in row `r`: the units in order, the scans of
+/// a unit on neighbouring cells of one row, left half first.
+pub fn cells(units: &[Vec<usize>], per_line: &[usize], scans: usize) -> Vec<(usize, usize)> {
     let mut out = vec![(0, 0); scans];
-    for (row, line) in units.chunks(k.max(1)).enumerate() {
+    let mut next = units.iter();
+    for (row, &count) in per_line.iter().enumerate() {
         let mut col = 0;
-        for unit in line {
+        for unit in next.by_ref().take(count) {
             for &s in unit {
                 out[s] = (row, col);
                 col += 1;
@@ -121,17 +141,35 @@ mod tests {
         let rank: Vec<usize> = (0..8).collect();
         let u = units(&rank, &pairs(&eight(), 0.15, 0.15));
         assert_eq!(u, vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![6, 7]]);
-        // 2 x 4 now: two pairs in a row
-        assert_eq!(per_row(4, 8, 2, 4), 2);
-        // 4 x 2 now: one pair a row
-        assert_eq!(per_row(4, 8, 4, 2), 1);
-        // one row now: one row
-        assert_eq!(per_row(4, 8, 1, 8), 4);
-        let c = cells(&u, 2, 8);
+        // a grid, as square as the units allow
+        assert_eq!(per_row(0), 1);
+        assert_eq!(per_row(1), 1);
+        assert_eq!(per_row(2), 2);
+        assert_eq!(per_row(3), 2);
+        assert_eq!(per_row(4), 2);
+        assert_eq!(per_row(5), 3);
+        assert_eq!(per_row(9), 3);
+        assert_eq!(per_row(10), 4);
+        let c = cells(&u, &[2, 2], 8);
         assert_eq!(c, vec![(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3)]);
-        assert_eq!(cells(&u, 1, 8)[5], (2, 1));
-        // single scans in one column stay in one column
-        assert_eq!(per_row(5, 5, 5, 1), 1);
+        assert_eq!(cells(&u, &[1, 1, 1, 1], 8)[5], (2, 1));
+    }
+
+    #[test]
+    fn shape_follows_the_rows_on_screen() {
+        // 1&2 3&4 5&6 on row 0, 7 and 8 on row 1: 3 pairs and 2 singles, the rows stay
+        assert_eq!(shape(&[0, 0, 0, 1, 1]), vec![3, 2]);
+        // 2 x 4 now (two pairs a row), 4 x 2 now (one pair a row)
+        assert_eq!(shape(&[0, 0, 1, 1]), vec![2, 2]);
+        assert_eq!(shape(&[0, 1, 2, 3]), vec![1, 1, 1, 1]);
+        // one row now: a grid
+        assert_eq!(shape(&[0, 0, 0, 0]), vec![2, 2]);
+        assert_eq!(shape(&[0, 0, 0, 0, 0]), vec![3, 2]);
+        assert_eq!(shape(&[0]), vec![1]);
+        assert!(shape(&[]).is_empty());
+        let units = vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![6], vec![7]];
+        let c = cells(&units, &shape(&[0, 0, 0, 1, 1]), 8);
+        assert_eq!(c, vec![(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (1, 0), (1, 1)]);
     }
 
     #[test]

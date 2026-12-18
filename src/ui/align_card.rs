@@ -38,6 +38,14 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap
     status(ui, sheet, params.butt);
 
     if params.butt {
+        // a wrong Reorder is one click from a clean start (design D70)
+        if sheet.pieces.iter().any(|p| p.group.is_some()) {
+            let row = columns(ui, 1);
+            let tip = "Split every pair into single scans. Then drag a scan beside the one it continues and press Group with neighbour.";
+            if button(ui, row[0], None, "Un-group all", false, tip) {
+                *action = Some(Action::UngroupAll);
+            }
+        }
         return;
     }
     more(ui, "align more", |ui| {

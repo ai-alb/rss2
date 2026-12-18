@@ -64,6 +64,8 @@ pub enum Action {
     Undo,
     Redo,
     Piece(PieceAction),
+    /// Side by side: split every pair (design D70).
+    UngroupAll,
     /// Stitch and save the image.
     Export,
     /// The same image wrapped in a one page PDF.

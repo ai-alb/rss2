@@ -95,7 +95,7 @@ impl Run<'_> {
 
     /// Side by side mode, 3 or more visible pieces (design D67): which scans continue each other? Every ordered pair is
     /// measured (`join_cost`); a pair is two scans whose edges fit one way round only (`group::pairs`). Pairs and the
-    /// scans without a pair are units; the units go in the shape nearest to the one the scans lie in now, a pair
+    /// scans without a pair are units; the units keep the rows they lie on, or go in a grid when the scans lie on one row (design D71), a pair
     /// side by side, left half first. Turns kept, nothing slides. `None`: no pair found (the caller tries the order
     /// of all scans). Returns the message line.
     fn order_groups(&mut self, pieces: &mut [Piece], seen: &[usize], rows: &mut usize, cols: &mut usize, overlap: f64) -> Option<String> {
@@ -132,9 +132,10 @@ impl Run<'_> {
         let names: Vec<String> = owner.iter().map(|&i| label_of(&pieces[i])).collect();
         let rank: Vec<usize> = (0..n).collect();
         let units = group::units(&rank, &found);
-        let distinct = |f: fn(&Piece) -> usize| owner.iter().map(|&i| f(&pieces[i])).collect::<std::collections::BTreeSet<usize>>().len();
-        let k = group::per_row(units.len(), n, distinct(|p| p.row), distinct(|p| p.col));
-        let cells = group::cells(&units, k, n);
+        // the row each unit lies on now: the row of its first scan in reading order (design D71)
+        let unit_rows: Vec<usize> = units.iter().map(|u| pieces[owner[u.iter().copied().min().unwrap_or(0)]].row).collect();
+        let lines = group::shape(&unit_rows);
+        let cells = group::cells(&units, &lines, n);
         for (s, &(row, col)) in cells.iter().enumerate() {
             (pieces[owner[s]].row, pieces[owner[s]].col) = (row, col);
         }
@@ -147,14 +148,15 @@ impl Run<'_> {
             p.laid = p.image_centre();
         }
         let list = found.iter().map(|&(a, b)| format!("{} + {}", names[a], names[b])).collect::<Vec<_>>().join(", ");
-        let lines = units.len().div_ceil(k);
+        let widest = lines.iter().copied().max().unwrap_or(1);
         Some(format!(
-            "Order: {} continuation pair{} found (left + right: {list}), {} unit{} in {lines} row{} of up to {k}: reordered. A pair moves as one image.",
+            "Order: {} continuation pair{} found (left + right: {list}), {} unit{} in {} row{} of up to {widest}: reordered. A pair moves as one image.",
             found.len(),
             if found.len() == 1 { "" } else { "s" },
             units.len(),
             if units.len() == 1 { "" } else { "s" },
-            if lines == 1 { "" } else { "s" }
+            lines.len(),
+            if lines.len() == 1 { "" } else { "s" }
         ))
     }
 

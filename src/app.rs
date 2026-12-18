@@ -164,6 +164,15 @@ impl App {
                 }
             }
             PieceAction::TurnLayout => self.turn_layout(),
+            PieceAction::Ungroup => {
+                if self.sheet.ungroup(id) {
+                    self.say("Un-grouped: both scans are single again.", Tone::Ok);
+                }
+            }
+            PieceAction::Regroup => match self.sheet.regroup(id) {
+                Ok(words) => self.say(format!("Grouped {words}: they move and save as one image."), Tone::Ok),
+                Err(why) => self.say(why, Tone::Plain),
+            },
             // these need the window, so `act` does them
             PieceAction::Replace | PieceAction::AutoFix => {}
         }
@@ -293,6 +302,11 @@ impl App {
                 }
             }
             Action::Piece(action) => self.act_piece(action),
+            Action::UngroupAll => {
+                if self.sheet.ungroup_all() {
+                    self.say("All pairs split: every scan is single.", Tone::Ok);
+                }
+            }
             Action::TurnAll(degrees) => self.turn_all(degrees),
             Action::Straighten => self.straighten(),
             Action::Borders(way) => self.sheet.step_borders(way),

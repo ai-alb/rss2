@@ -6,6 +6,7 @@ use super::sidebar::{self, Action};
 use super::{glyph, theme, wheel};
 use crate::model::crop::Side;
 use crate::model::sheet::Sheet;
+use crate::model::unit;
 
 const CONTROL: f32 = 34.0;
 const LABEL: f32 = 15.0;
@@ -32,6 +33,10 @@ pub enum PieceAction {
     AutoFix,
     /// Turn every visible piece 180 degrees about the middle of the layout.
     TurnLayout,
+    /// Side by side (design D70): split the pair this piece is in.
+    Ungroup,
+    /// Side by side (design D70): pair this piece with its neighbour on the row.
+    Regroup,
 }
 
 /// The most rows or columns the Row and Column lists offer (Auto-Fix reads up to 12 as well).
@@ -72,6 +77,21 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, butt:
         }
         if sidebar::delete_button(ui, line[1], Some(glyph::Glyph::Trash), "Remove", true, "Remove this piece.") {
             *action = Some(Action::Piece(PieceAction::Remove));
+        }
+        // side by side (design D70): a pair found by Reorder can be split, a missed one joined by hand
+        if butt {
+            let line = columns(ui, 1);
+            if unit::partner(&sheet.pieces, id).is_some() {
+                let tip = "Split the pair this scan is in: both scans are single again and are saved as their own images.";
+                if button(ui, line[0], None, "Un-group", false, tip) {
+                    *action = Some(Action::Piece(PieceAction::Ungroup));
+                }
+            } else {
+                let tip = "Make this scan and the one next to it on its row (right first, else left) one image. A scan in another pair is taken out of it.";
+                if button(ui, line[0], None, "Group with neighbour", false, tip) {
+                    *action = Some(Action::Piece(PieceAction::Regroup));
+                }
+            }
         }
 
         sidebar::more(ui, "piece more", |ui| {

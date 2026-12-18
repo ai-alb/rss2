@@ -60,6 +60,49 @@ pub fn units(pieces: &[Piece]) -> Vec<Vec<usize>> {
     out
 }
 
+/// Clears the group of piece `id` and of its partner (design D70). `false`: the piece was in no group.
+pub fn ungroup(pieces: &mut [Piece], id: u32) -> bool {
+    let Some(group) = pieces.iter().find(|p| p.id == id).and_then(|p| p.group) else {
+        return false;
+    };
+    for p in pieces.iter_mut().filter(|p| p.group == Some(group)) {
+        p.group = None;
+    }
+    true
+}
+
+/// Clears every group (design D70). `false`: there was none.
+pub fn ungroup_all(pieces: &mut [Piece]) -> bool {
+    let any = pieces.iter().any(|p| p.group.is_some());
+    for p in pieces.iter_mut() {
+        p.group = None;
+    }
+    any
+}
+
+/// Pairs piece `id` with the scan on the next cell of its row, right first, else left (design D70). A scan that is
+/// in a pair already is taken from it: that pair is dissolved, its other half goes single. Returns the places
+/// `(left, right)` in `pieces`. The error is a sentence for the user.
+pub fn regroup(pieces: &mut [Piece], id: u32) -> Result<(usize, usize), &'static str> {
+    let me = pieces.iter().position(|p| p.id == id).ok_or("No scan is selected.")?;
+    if partner(pieces, id).is_some() {
+        return Err("This scan is in a pair already. Press Un-group first.");
+    }
+    let (row, col) = (pieces[me].row, pieces[me].col);
+    let at = |c: usize| pieces.iter().position(|p| p.row == row && p.col == c);
+    let other = at(col + 1)
+        .or_else(|| col.checked_sub(1).and_then(at))
+        .ok_or("No scan lies next to it on its row. Drag it beside the scan it continues.")?;
+    let group = pieces.iter().filter_map(|p| p.group).max().map_or(1, |g| g + 1);
+    let (mine, theirs) = (pieces[me].group, pieces[other].group);
+    for p in pieces.iter_mut().filter(|p| p.group.is_some() && (p.group == mine || p.group == theirs)) {
+        p.group = None;
+    }
+    pieces[me].group = Some(group);
+    pieces[other].group = Some(group);
+    Ok(if pieces[me].col < pieces[other].col { (me, other) } else { (other, me) })
+}
+
 /// The piece `id` was dragged and let go (side by side, design D61, D63, D68). A pair is dragged as one image: it
 /// is one unit that takes the place nearest to where it lies, as a single piece does (`snap::drop_piece`). A unit
 /// already there takes the old place of the dragged one. Rows are packed again, a pair on two neighbouring cells,
@@ -221,5 +264,76 @@ mod tests {
         (v[1].x, v[1].y) = (50.0, 160.0);
         assert_eq!(drop_unit(&mut v, 2, 0.0), (2, 1));
         assert_eq!(cells(&v), vec![(1, 0, 0), (2, 1, 0)]);
+    }
+
+    #[test]
+    fn ungroup_splits_the_pair_and_only_it() {
+        let (mut a, mut b) = (piece(1, 0, 0), piece(2, 0, 1));
+        pair(&mut a, &mut b);
+        let (mut c, mut d) = (piece(3, 1, 0), piece(4, 1, 1));
+        pair(&mut c, &mut d);
+        let mut v = vec![a, b, c, d];
+        assert!(ungroup(&mut v, 2));
+        assert!(v[0].group.is_none() && v[1].group.is_none());
+        assert!(v[2].group.is_some() && v[3].group.is_some());
+        assert!(!ungroup(&mut v, 1));
+        assert!(ungroup_all(&mut v));
+        assert!(v.iter().all(|p| p.group.is_none()));
+        assert!(!ungroup_all(&mut v));
+    }
+
+    #[test]
+    fn regroup_takes_the_right_neighbour_first() {
+        let mut v = vec![piece(1, 0, 0), piece(2, 0, 1), piece(3, 0, 2)];
+        assert_eq!(regroup(&mut v, 2), Ok((1, 2)));
+        assert!(v[0].group.is_none());
+        assert!(v[1].group.is_some() && v[1].group == v[2].group);
+        assert_eq!(partner(&v, 2), Some(2));
+    }
+
+    #[test]
+    fn regroup_takes_the_left_one_at_the_row_end() {
+        let mut v = vec![piece(1, 0, 0), piece(2, 0, 1)];
+        assert_eq!(regroup(&mut v, 2), Ok((0, 1)));
+        assert_eq!(partner(&v, 1), Some(1));
+    }
+
+    #[test]
+    fn regroup_breaks_a_wrong_pair_and_fixes_four_scans() {
+        // lying 1 3 2 4 on one row; wrong pairs 1+3 and 2+4 (cells 0-1 and 2-3)
+        let (mut a, mut c) = (piece(1, 0, 0), piece(3, 0, 1));
+        pair(&mut a, &mut c);
+        let (mut b, mut d) = (piece(2, 0, 2), piece(4, 0, 3));
+        pair(&mut b, &mut d);
+        let mut v = vec![a, c, b, d];
+        assert!(ungroup_all(&mut v));
+        // drag 2 beside 1 and 3 beside 4: order 1 2 3 4
+        (v[1].col, v[2].col) = (2, 1);
+        assert_eq!(regroup(&mut v, 1), Ok((0, 2)));
+        assert_eq!(regroup(&mut v, 4), Ok((1, 3)));
+        assert_eq!(partner(&v, 1), Some(2));
+        assert_eq!(partner(&v, 3), Some(3));
+    }
+
+    #[test]
+    fn regroup_from_a_paired_neighbour_dissolves_that_pair() {
+        // 1 + 2 paired, 3 single on the right of 2: grouping 3 takes 2 out of its pair
+        let (mut a, mut b) = (piece(1, 0, 0), piece(2, 0, 1));
+        pair(&mut a, &mut b);
+        let mut v = vec![a, b, piece(3, 0, 2)];
+        assert_eq!(regroup(&mut v, 3), Ok((1, 2)));
+        assert!(v[0].group.is_none());
+        assert_eq!(partner(&v, 3), Some(1));
+    }
+
+    #[test]
+    fn regroup_refuses_without_a_neighbour_or_when_paired() {
+        let mut v = vec![piece(1, 0, 0), piece(2, 1, 0)];
+        assert!(regroup(&mut v, 1).is_err());
+        let (mut a, mut b) = (piece(1, 0, 0), piece(2, 0, 1));
+        pair(&mut a, &mut b);
+        let mut v = vec![a, b];
+        assert!(regroup(&mut v, 1).is_err());
+        assert!(regroup(&mut v, 9).is_err());
     }
 }
