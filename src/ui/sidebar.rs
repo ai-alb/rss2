@@ -198,7 +198,7 @@ impl Sidebar {
                                 if look.busy {
                                     lock(ui);
                                 }
-                                piece::body(ui, sheet, id, look.cropping, &mut action);
+                                piece::body(ui, sheet, id, look.cropping, self.align.butt, &mut action);
                             });
                         }
                     }

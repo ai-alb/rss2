@@ -98,6 +98,43 @@ impl Sheet {
         (self.pieces[at].row, self.pieces[at].col) = (row, col);
     }
 
+    /// Side by side (design D61): after a drag the piece takes the grid cell nearest to where it lies, a piece
+    /// already there takes its old cell, and every visible piece goes to its cell, so the scans touch. No undo
+    /// step of its own: the drag took one.
+    pub fn snap_to_cell(&mut self, id: u32) {
+        let Some(at) = self.pieces.iter().position(|p| p.id == id) else {
+            return;
+        };
+        let (x, y) = (self.pieces[at].x, self.pieces[at].y);
+        let old = (self.pieces[at].row, self.pieces[at].col);
+        let (mut cell, mut best) = (old, f64::MAX);
+        for row in 0..self.rows {
+            for col in 0..self.cols {
+                let (cx, cy) = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (row, col));
+                let d = (cx - x).hypot(cy - y);
+                if d < best {
+                    (cell, best) = ((row, col), d);
+                }
+            }
+        }
+        if cell != old {
+            if let Some(other) = self.pieces.iter_mut().find(|p| p.id != id && (p.row, p.col) == cell) {
+                (other.row, other.col) = old;
+            }
+            (self.pieces[at].row, self.pieces[at].col) = cell;
+        }
+        for i in 0..self.pieces.len() {
+            if !self.pieces[i].visible {
+                continue;
+            }
+            let at = grid::cell_centre(&self.pieces, self.rows, self.cols, self.overlap, (self.pieces[i].row, self.pieces[i].col));
+            let p = &mut self.pieces[i];
+            (p.x, p.y) = at;
+            p.laid = p.image_centre();
+            p.warn = false;
+        }
+    }
+
     /// Turns the piece by `degrees`, clockwise.
     pub fn turn(&mut self, id: u32, degrees: f64, label: &'static str) {
         if !self.pieces.iter().any(|p| p.id == id) {

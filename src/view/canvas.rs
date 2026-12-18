@@ -148,9 +148,9 @@ impl Canvas {
             ui.memory_mut(|m| m.set_focus_lock_filter(response.id, filter));
         }
         if enabled {
-            self.pointer(ui, &response, stage, sheet, map);
+            self.pointer(ui, &response, stage, sheet, map, settings.butt);
             self.wheel(ui, &response, stage, ppp);
-            self.keys(ui, stage, sheet, ppp, map);
+            self.keys(ui, stage, sheet, ppp, map, settings.butt);
         }
         if !matches!(self.mode, Mode::Final | Mode::Blur) {
             // html 1045: leaving the mode frees the picture and stops the render

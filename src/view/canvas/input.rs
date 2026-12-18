@@ -36,7 +36,7 @@ impl Canvas {
     }
 
     /// Html pointer handlers: drag a piece, pan on empty space, right / middle button or Space = pan.
-    pub(super) fn pointer(&mut self, ui: &egui::Ui, response: &Response, stage: Rect, sheet: &mut Sheet, map: &KeyMap) {
+    pub(super) fn pointer(&mut self, ui: &egui::Ui, response: &Response, stage: Rect, sheet: &mut Sheet, map: &KeyMap, butt: bool) {
         let space = ui.input(|i| i.key_down(map.get(Act::Pan)));
         // egui reports a drag only after a few pixels of movement: those pixels are taken up at once
         let mut from_press = None;
@@ -149,6 +149,12 @@ impl Canvas {
             }
         }
         if response.drag_stopped() || (self.drag.is_some() && !ui.input(|i| i.pointer.any_down())) {
+            // side by side (design D61): a dragged piece attaches to the grid
+            if let Some(Drag::Piece { id, moved: true }) = &self.drag {
+                if butt {
+                    sheet.snap_to_cell(*id);
+                }
+            }
             self.drag = None;
         }
         let cursor = match &self.drag {
@@ -193,7 +199,7 @@ impl Canvas {
 
     /// Html keys: arrows nudge, Q / E / A / D turn, [ ] pick a piece, C crops, Esc ends cropping, F fits (the
     /// letters are the defaults, `map` holds the real ones).
-    pub(super) fn keys(&mut self, ui: &egui::Ui, stage: Rect, sheet: &mut Sheet, ppp: f64, map: &KeyMap) {
+    pub(super) fn keys(&mut self, ui: &egui::Ui, stage: Rect, sheet: &mut Sheet, ppp: f64, map: &KeyMap, butt: bool) {
         // typing in a number field
         if ui.ctx().text_edit_focused() {
             return;
@@ -236,7 +242,8 @@ impl Canvas {
         let turn = if m.shift { 1.0 } else { 0.1 };
         if let Some(id) = sheet.sel {
             let (dx, dy) = (net(map.get(Act::Right), map.get(Act::Left)) * step, net(map.get(Act::Down), map.get(Act::Up)) * step);
-            if dx != 0.0 || dy != 0.0 {
+            // side by side (design D61): the pieces attach to the grid, no nudge
+            if !butt && (dx != 0.0 || dy != 0.0) {
                 sheet.remember_once(id, "move", "move");
                 if let Some(p) = sheet.piece_mut(id) {
                     p.x += dx;

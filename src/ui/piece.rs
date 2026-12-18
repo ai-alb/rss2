@@ -34,7 +34,7 @@ pub enum PieceAction {
     TurnLayout,
 }
 
-pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, action: &mut Option<Action>) {
+pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, butt: bool, action: &mut Option<Action>) {
     // widgets are per piece, so half typed text never carries over to another one
     ui.push_id(id, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -85,12 +85,18 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
             }
 
             let fields = labelled(ui, &["X (px)", "Y (px)", "Rotation (\u{b0})"]);
-            if let Some(v) = number(ui, fields[0], x, 2, 1.0) {
-                edit(sheet, id, "px", |p| p.x = v);
-            }
-            if let Some(v) = number(ui, fields[1], y, 2, 1.0) {
-                edit(sheet, id, "py", |p| p.y = v);
-            }
+            // side by side (design D61): the pieces attach to the grid, X and Y are off
+            ui.scope_builder(UiBuilder::new().max_rect(fields[0].union(fields[1])), |ui| {
+                if butt {
+                    ui.disable();
+                }
+                if let Some(v) = number(ui, fields[0], x, 2, 1.0) {
+                    edit(sheet, id, "px", |p| p.x = v);
+                }
+                if let Some(v) = number(ui, fields[1], y, 2, 1.0) {
+                    edit(sheet, id, "py", |p| p.y = v);
+                }
+            });
             if let Some(v) = number(ui, fields[2], rot, 3, 0.05) {
                 edit(sheet, id, "pr", |p| p.rot = v);
             }
