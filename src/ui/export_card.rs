@@ -55,8 +55,7 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
 
     estimate_block(ui, est, action);
 
-    egui::CollapsingHeader::new("Advanced").default_open(false).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    sidebar::more(ui, "export more", |ui| {
         let seam = labelled(ui, &["Seam"]);
         let seams = [(Seam::Blend, "Blend in the middle of the overlap"), (Seam::Top, "Top piece wins (hard cut)")];
         choose(ui, seam[0], "export-seam", &mut s.seam, &seams);

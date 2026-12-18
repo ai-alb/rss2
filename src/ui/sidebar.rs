@@ -1,6 +1,6 @@
 //! The left column: one collapsible card per step.
 
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText, Sense, Shape, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, RichText, Sense, Shape, Stroke, StrokeKind};
 
 use super::gridmap::{Click, GridMap};
 use super::piece::{self, PieceAction};
@@ -199,6 +199,15 @@ impl Sidebar {
     }
 }
 
+/// The collapsed `More` part of a card (design D49): closed when first shown, opened by a click.
+/// `salt` must differ per card; inside the Selected piece card it is per piece.
+pub(super) fn more(ui: &mut egui::Ui, salt: &str, body: impl FnOnce(&mut egui::Ui)) {
+    egui::CollapsingHeader::new("More").id_salt(salt).default_open(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        body(ui);
+    });
+}
+
 /// No input while a job runs. The panel is dimmed as a whole, so disabling adds no second fade.
 fn lock(ui: &mut egui::Ui) {
     ui.visuals_mut().disabled_alpha = 1.0;
@@ -254,8 +263,6 @@ fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Lo
         None => {}
     }
     reset_row(ui, action);
-    flow(ui);
-    ui.label(RichText::new("Drop scans anywhere, in any order.").size(10.64).color(theme::MUTED));
 }
 
 /// "Add scans…" and the rough overlap field: two equal columns, bottoms level, 34 px controls.
@@ -385,36 +392,4 @@ pub(super) fn tint_button(ui: &mut egui::Ui, rect: Rect, mark: glyph::Glyph, tex
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(tip)
         .clicked()
-}
-
-/// Html `.flow`: the order of work as pills that wrap.
-fn flow(ui: &mut egui::Ui) {
-    const GAP: f32 = 6.0;
-    const HEIGHT: f32 = 21.4;
-    let font = theme::semibold(10.64);
-    let galleys: Vec<_> = ["1 Add scans", "2 Auto-Fix All", "3 Download"]
-        .into_iter()
-        .map(|t| ui.painter().layout_no_wrap(t.to_string(), font.clone(), theme::ACCENT_TEXT))
-        .collect();
-    let width = ui.available_width();
-    let mut spots = Vec::new();
-    let (mut x, mut y) = (0.0_f32, 0.0_f32);
-    for g in &galleys {
-        let w = g.rect.width() + 22.0;
-        if x > 0.0 && x + w > width {
-            x = 0.0;
-            y += HEIGHT + GAP;
-        }
-        spots.push(vec2(x, y));
-        x += w + GAP;
-    }
-    let (area, _) = ui.allocate_exact_size(vec2(width, y + HEIGHT), Sense::hover());
-    let fill = theme::mix(theme::ACCENT, theme::SURF2, 0.16);
-    let line = theme::mix(theme::ACCENT, theme::LINE2, 0.4);
-    let painter = ui.painter();
-    for (g, spot) in galleys.into_iter().zip(spots) {
-        let pill = Rect::from_min_size(area.min + spot, vec2(g.rect.width() + 22.0, HEIGHT));
-        painter.rect(pill, HEIGHT / 2.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-        painter.galley(pill.min + vec2(11.0, (HEIGHT - g.rect.height()) / 2.0), g, Color32::WHITE);
-    }
 }

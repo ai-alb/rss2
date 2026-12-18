@@ -46,75 +46,21 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
         let (row, col, x, y, rot, visible) = (p.row, p.col, p.x, p.y, p.rot, p.visible);
         let crop = p.crop;
 
-        let cells = labelled(ui, &["Row", "Column"]);
-        let new_row = pick(ui, cells[0], "row", row, sheet.rows);
-        let new_col = pick(ui, cells[1], "col", col, sheet.cols);
-        if (new_row, new_col) != (row, col) {
-            *action = Some(Action::Piece(PieceAction::Cell(new_row, new_col)));
+        // always in view: what is used most and what is finicky (design D49)
+        let auto = columns(ui, 1);
+        let tip = "Rotate this piece upright and crop the page edge.";
+        if sidebar::tint_button(ui, auto[0], glyph::Glyph::Zap, "Auto-Fix Selected", tip) {
+            *action = Some(Action::Piece(PieceAction::AutoFix));
         }
-
-        let fields = labelled(ui, &["X (px)", "Y (px)", "Rotation (\u{b0})"]);
-        if let Some(v) = number(ui, fields[0], x, 2, 1.0) {
-            edit(sheet, id, "px", |p| p.x = v);
-        }
-        if let Some(v) = number(ui, fields[1], y, 2, 1.0) {
-            edit(sheet, id, "py", |p| p.y = v);
-        }
-        if let Some(v) = number(ui, fields[2], rot, 3, 0.05) {
-            edit(sheet, id, "pr", |p| p.rot = v);
-        }
-
-        let turns = columns(ui, 4);
-        if button(ui, turns[0], Some(glyph::Glyph::RotL), "90\u{b0}", false, "Rotate this piece 90\u{b0} anticlockwise.") {
-            *action = Some(Action::Piece(PieceAction::Turn(-90.0)));
-        }
-        if button(ui, turns[1], Some(glyph::Glyph::RotR), "90\u{b0}", false, "Rotate this piece 90\u{b0} clockwise.") {
-            *action = Some(Action::Piece(PieceAction::Turn(90.0)));
-        }
-        let tip = "Bring this piece to the front: where pieces overlap, the top piece wins.";
-        if button(ui, turns[2], Some(glyph::Glyph::Front), "Front", false, tip) {
-            *action = Some(Action::Piece(PieceAction::Stack(true)));
-        }
-        if button(ui, turns[3], Some(glyph::Glyph::Back), "Back", false, "Send this piece to the back.") {
-            *action = Some(Action::Piece(PieceAction::Stack(false)));
-        }
-
-        let sides = [
-            (["Crop left", "Crop top"], [(Side::Left, crop.l), (Side::Top, crop.t)]),
-            (["Crop right", "Crop bottom"], [(Side::Right, crop.r), (Side::Bottom, crop.b)]),
-        ];
-        for (labels, values) in sides {
-            let fields = labelled(ui, &labels);
-            for (rect, (side, value)) in fields.into_iter().zip(values) {
-                if let Some(v) = number_with(ui, rect, f64::from(value), 0, 1.0, Wheel::Fast) {
-                    sheet.set_crop(id, side, v);
-                }
-            }
-        }
-
-        let cuts = columns(ui, 2);
+        let cut = columns(ui, 1);
         let (icon, text) = if cropping {
             (glyph::Glyph::Check, "Done cropping")
         } else {
             (glyph::Glyph::Scissors, "Crop with mouse")
         };
         let tip = "Drag the crop edges on the canvas (shortcut: C). Click again to finish.";
-        if button(ui, cuts[0], Some(icon), text, cropping, tip) {
+        if button(ui, cut[0], Some(icon), text, cropping, tip) {
             *action = Some(Action::Piece(PieceAction::CropMode));
-        }
-        if button(ui, cuts[1], None, "Reset crop", false, "Remove the crop from this piece.") {
-            *action = Some(Action::Piece(PieceAction::CropReset));
-        }
-        let all = columns(ui, 1);
-        let tip = "Copy this piece\u{2019}s crop to every other piece.";
-        if button(ui, all[0], None, "Apply crop to all pieces", false, tip) {
-            *action = Some(Action::Piece(PieceAction::CropAll));
-        }
-
-        let auto = columns(ui, 1);
-        let tip = "Rotate this piece upright and crop the page edge.";
-        if sidebar::tint_button(ui, auto[0], glyph::Glyph::Zap, "Auto-Fix Selected", tip) {
-            *action = Some(Action::Piece(PieceAction::AutoFix));
         }
         let turn = columns(ui, 1);
         let tip = "Turn every visible piece 180\u{b0} around the middle of the layout. Use it when the whole result comes out upside down.";
@@ -122,27 +68,83 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, actio
             *action = Some(Action::Piece(PieceAction::TurnLayout));
         }
 
-        // html `.row`: the checkbox takes its own width, the two buttons share the rest
+        // html `.row`: the checkbox takes its own width, the button takes the rest
         let width = ui.available_width();
         let (line, _) = ui.allocate_exact_size(vec2(width, CONTROL), Sense::hover());
         let check_rect = Rect::from_min_size(line.min, vec2(CHECK, CONTROL));
-        let each = (width - CHECK - GAP * 2.0) / 2.0;
-        let swap = Rect::from_min_size(pos2(check_rect.right() + GAP, line.top()), vec2(each, CONTROL));
-        let gone = Rect::from_min_size(pos2(swap.right() + GAP, line.top()), vec2(each, CONTROL));
+        let gone = Rect::from_min_size(pos2(check_rect.right() + GAP, line.top()), vec2(width - CHECK - GAP, CONTROL));
         let mut shown = visible;
         let check = ui.put(check_rect, |ui: &mut egui::Ui| super::check::checkbox(ui, &mut shown, "Visible"));
         if check.on_hover_text("Untick to hide this piece from the canvas and the export.").changed() {
             *action = Some(Action::Piece(PieceAction::Visible(shown)));
         }
-        let tip = "Swap this piece\u{2019}s image for another file, keeping its place.";
-        if button(ui, swap, Some(glyph::Glyph::Image), "Replace image\u{2026}", false, tip) {
-            *action = Some(Action::Piece(PieceAction::Replace));
-        }
         if sidebar::delete_button(ui, gone, Some(glyph::Glyph::Trash), "Remove", true, "Remove this piece.") {
             *action = Some(Action::Piece(PieceAction::Remove));
         }
-        // html `p.hint` (91, 256)
-        ui.label(egui::RichText::new("Alt + scroll over a field to change it.").size(10.64).color(theme::MUTED));
+
+        sidebar::more(ui, "piece more", |ui| {
+            let cells = labelled(ui, &["Row", "Column"]);
+            let new_row = pick(ui, cells[0], "row", row, sheet.rows);
+            let new_col = pick(ui, cells[1], "col", col, sheet.cols);
+            if (new_row, new_col) != (row, col) {
+                *action = Some(Action::Piece(PieceAction::Cell(new_row, new_col)));
+            }
+
+            let fields = labelled(ui, &["X (px)", "Y (px)", "Rotation (\u{b0})"]);
+            if let Some(v) = number(ui, fields[0], x, 2, 1.0) {
+                edit(sheet, id, "px", |p| p.x = v);
+            }
+            if let Some(v) = number(ui, fields[1], y, 2, 1.0) {
+                edit(sheet, id, "py", |p| p.y = v);
+            }
+            if let Some(v) = number(ui, fields[2], rot, 3, 0.05) {
+                edit(sheet, id, "pr", |p| p.rot = v);
+            }
+
+            let turns = columns(ui, 4);
+            if button(ui, turns[0], Some(glyph::Glyph::RotL), "90\u{b0}", false, "Rotate this piece 90\u{b0} anticlockwise.") {
+                *action = Some(Action::Piece(PieceAction::Turn(-90.0)));
+            }
+            if button(ui, turns[1], Some(glyph::Glyph::RotR), "90\u{b0}", false, "Rotate this piece 90\u{b0} clockwise.") {
+                *action = Some(Action::Piece(PieceAction::Turn(90.0)));
+            }
+            let tip = "Bring this piece to the front: where pieces overlap, the top piece wins.";
+            if button(ui, turns[2], Some(glyph::Glyph::Front), "Front", false, tip) {
+                *action = Some(Action::Piece(PieceAction::Stack(true)));
+            }
+            if button(ui, turns[3], Some(glyph::Glyph::Back), "Back", false, "Send this piece to the back.") {
+                *action = Some(Action::Piece(PieceAction::Stack(false)));
+            }
+
+            let sides = [
+                (["Crop left", "Crop top"], [(Side::Left, crop.l), (Side::Top, crop.t)]),
+                (["Crop right", "Crop bottom"], [(Side::Right, crop.r), (Side::Bottom, crop.b)]),
+            ];
+            for (labels, values) in sides {
+                let fields = labelled(ui, &labels);
+                for (rect, (side, value)) in fields.into_iter().zip(values) {
+                    if let Some(v) = number_with(ui, rect, f64::from(value), 0, 1.0, Wheel::Fast) {
+                        sheet.set_crop(id, side, v);
+                    }
+                }
+            }
+            let reset = columns(ui, 1);
+            if button(ui, reset[0], None, "Reset crop", false, "Remove the crop from this piece.") {
+                *action = Some(Action::Piece(PieceAction::CropReset));
+            }
+            let all = columns(ui, 1);
+            let tip = "Copy this piece\u{2019}s crop to every other piece.";
+            if button(ui, all[0], None, "Apply crop to all pieces", false, tip) {
+                *action = Some(Action::Piece(PieceAction::CropAll));
+            }
+            let swap = columns(ui, 1);
+            let tip = "Swap this piece\u{2019}s image for another file, keeping its place.";
+            if button(ui, swap[0], Some(glyph::Glyph::Image), "Replace image\u{2026}", false, tip) {
+                *action = Some(Action::Piece(PieceAction::Replace));
+            }
+            // html `p.hint` (91, 256)
+            ui.label(egui::RichText::new("Alt + scroll over a field to change it.").size(10.64).color(theme::MUTED));
+        });
     });
 }
 

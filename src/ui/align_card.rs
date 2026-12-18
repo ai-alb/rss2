@@ -1,11 +1,11 @@
-//! The Align card (html 260-296): align buttons, undo, rotation switch, status lines, search settings.
+//! The Align card (html 260-296): Auto-Fix All, undo, status lines; the rest under More (design D49).
 //! While a job runs the sidebar is locked and the stage shows progress and Cancel (`busy`).
 
 use eframe::egui::{self, RichText};
 
 use super::export_card::choose;
 use super::piece::{button, columns, labelled, number_with, Wheel};
-use super::sidebar::{redo_button, tint_button, undo_button, Action};
+use super::sidebar::{more, redo_button, tint_button, undo_button, Action};
 use super::{glyph, theme};
 use crate::align::Params;
 use crate::keys::{self, Act, KeyMap};
@@ -16,19 +16,11 @@ pub const RANGES: [(f64, &str); 3] = [(0.1, "Narrow (\u{b1}10 %)"), (0.2, "Norma
 
 pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
+    // always in view: the one action, the undo net and the result (design D49)
     let row = columns(ui, 1);
     let tip = "Rotate every piece upright, align all pieces, then straighten the result.";
     if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {
         *action = Some(Action::AutoAll);
-    }
-    let row = columns(ui, 2);
-    let tip = "Align the selected piece to its neighbours. Drag it near the right spot first if it landed wrong.";
-    if button(ui, row[0], None, "Align selected", false, tip) {
-        *action = Some(Action::AlignSelected);
-    }
-    let tip = "Align every piece, row by row, keeping the top-left piece fixed.";
-    if button(ui, row[1], None, "Align all", false, tip) {
-        *action = Some(Action::AlignAll);
     }
     let row = columns(ui, 2);
     let undo_key = format!("Ctrl+{}", keys::label(keys.get(Act::Undo)));
@@ -39,22 +31,30 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap
     if redo_button(ui, row[1], &redo_key, sheet.redo_label()) {
         *action = Some(Action::Redo);
     }
-    let tip = "Let the aligner also correct small tilts (up to Max tilt) while matching.";
-    super::check::checkbox(ui, &mut params.rotate, "Also correct rotation").on_hover_text(tip);
-    let tip = "After aligning, bend a scan very slightly where moving and turning cannot make the seam match (stretched or uneven paper). Undo restores the original.";
-    super::check::checkbox(ui, &mut params.reshape, "Pixel-exact seams (reshape if needed)").on_hover_text(tip);
-    let tip = "Auto-Fix & Align only: start each piece's search from the position the matching step already found instead of searching the whole range first. If the result is not clearly confirmed (low score, or near the edge of the narrow window) that piece is searched the full way, so the result should be the same, just quicker. Untick to compare.";
-    super::check::checkbox(ui, &mut params.fast_start, "Fast start from the matching step").on_hover_text(tip);
-    let tip = "Auto-Fix & Align only, 3 or more pieces: skip the per-piece sub-pixel polish and the refine round; one joint sub-pixel solve over all pieces and all overlaps does that work instead. If the joint solve does not clearly improve the fit, the per-piece polish and refine run as before. Untick to compare.";
-    super::check::checkbox(ui, &mut params.global, "Global sub-pixel solve (all pieces at once)").on_hover_text(tip);
-    let tip = "Run the position and tilt search and the seam fitting on the graphics card. If it is not available or gives a different answer in a quick self-test, the processor cores are used automatically.";
-    super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
-    let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
-    super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
     status(ui, sheet);
 
-    egui::CollapsingHeader::new("Advanced").id_salt("align advanced").default_open(false).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    more(ui, "align more", |ui| {
+        let row = columns(ui, 2);
+        let tip = "Align the selected piece to its neighbours. Drag it near the right spot first if it landed wrong.";
+        if button(ui, row[0], None, "Align selected", false, tip) {
+            *action = Some(Action::AlignSelected);
+        }
+        let tip = "Align every piece, row by row, keeping the top-left piece fixed.";
+        if button(ui, row[1], None, "Align all", false, tip) {
+            *action = Some(Action::AlignAll);
+        }
+        let tip = "Let the aligner also correct small tilts (up to Max tilt) while matching.";
+        super::check::checkbox(ui, &mut params.rotate, "Also correct rotation").on_hover_text(tip);
+        let tip = "After aligning, bend a scan very slightly where moving and turning cannot make the seam match (stretched or uneven paper). Undo restores the original.";
+        super::check::checkbox(ui, &mut params.reshape, "Pixel-exact seams (reshape if needed)").on_hover_text(tip);
+        let tip = "Auto-Fix & Align only: start each piece's search from the position the matching step already found instead of searching the whole range first. If the result is not clearly confirmed (low score, or near the edge of the narrow window) that piece is searched the full way, so the result should be the same, just quicker. Untick to compare.";
+        super::check::checkbox(ui, &mut params.fast_start, "Fast start from the matching step").on_hover_text(tip);
+        let tip = "Auto-Fix & Align only, 3 or more pieces: skip the per-piece sub-pixel polish and the refine round; one joint sub-pixel solve over all pieces and all overlaps does that work instead. If the joint solve does not clearly improve the fit, the per-piece polish and refine run as before. Untick to compare.";
+        super::check::checkbox(ui, &mut params.global, "Global sub-pixel solve (all pieces at once)").on_hover_text(tip);
+        let tip = "Run the position and tilt search and the seam fitting on the graphics card. If it is not available or gives a different answer in a quick self-test, the processor cores are used automatically.";
+        super::check::checkbox(ui, &mut params.gpu, "Use the graphics card").on_hover_text(tip);
+        let tip = "Auto-Fix & Align only: after aligning, find the tilt from the text and ruled lines of the stitched image and turn it upright. Undo takes it back.";
+        super::check::checkbox(ui, &mut params.straighten, "Straighten the image after aligning").on_hover_text(tip);
         let two = labelled(ui, &["Search range", "Max tilt (\u{b0})"]);
         choose(ui, two[0], "align-range", &mut params.range, &RANGES);
         if let Some(v) = number_with(ui, two[1], params.max_tilt, 1, 0.1, Wheel::Step(0.5)) {
