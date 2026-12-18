@@ -287,7 +287,7 @@ fn mode_row(ui: &mut egui::Ui, params: &mut Params, sheet: &mut Sheet) {
             sheet.overlap = 10.0;
         }
     }
-    let tip = "Pieces overlap by a few millimetres at most (scans from the internet). Pieces go where the grid puts them, so add them in order; the aligner then matches the thin strip. Set Overlap % to about what the strip is.";
+    let tip = "Pieces overlap by a few millimetres at most (scans from the internet). Pieces go where the grid puts them, so add them in order; the aligner then matches the thin strip. Overlap % starts at 0 (the pieces touch); set it to about what the strip is when the pieces overlap.";
     if piece::button(ui, row[1], None, "Thin overlap", params.thin, tip) && !params.thin {
         params.thin = true;
         if sheet.overlap > THIN_MAX {

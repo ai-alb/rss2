@@ -43,7 +43,7 @@ pub struct Params {
 
 /// Thin overlap mode: the largest "Overlap %" and the value it starts with.
 pub const THIN_MAX: f64 = 5.0;
-pub const THIN_START: f64 = 1.0;
+pub const THIN_START: f64 = 0.0;
 /// Thin overlap mode: search window, as a share of the longest side.
 pub const THIN_RANGE: f64 = 0.06;
 /// Thin overlap mode: the strip may hold this share of a piece (normal: 0.015), full weight from `THIN_FULL_SHARE`.
