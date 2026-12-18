@@ -237,7 +237,7 @@ fn fit_seams(run: &mut Run, list: &mut [Piece], only: Option<usize>, send: &dyn 
 /// Html `runAutoAll` (4554) and "Auto-Fix selected" (4549): arrange first, then align from there.
 fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize, f64), align: bool, send: &dyn Fn(Event)) -> Result<(), Cancelled> {
     let began = Instant::now();
-    let done = match arrange::run(pieces, run.images, targets, align, grid, run.params.thin, run.cancel, run.say) {
+    let mut done = match arrange::run(pieces, run.images, targets, align, grid, run.params.thin, run.cancel, run.say) {
         Ok(done) => done,
         Err(Stop::Cancelled) => return Err(Cancelled),
         Err(Stop::Why(why)) => {
@@ -246,6 +246,12 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
         }
     };
     let arranged = began.elapsed();
+    // thin overlap (design D54): two pieces may have been added the wrong way round; no edge match ran in arrange
+    if align && run.params.thin {
+        if let Some(line) = run.order_pair(&mut done.pieces, done.rows, done.cols, grid.2) {
+            send(Event::Failed(line));
+        }
+    }
     send(Event::Arranged { pieces: done.pieces.clone(), rows: done.rows, cols: done.cols, guess: done.guess });
     let mut visible: Vec<Piece> = done.pieces.into_iter().filter(|p| p.visible).collect();
     if !align {
