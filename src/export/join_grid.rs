@@ -110,17 +110,26 @@ fn row_pixels(row: &[Part], w: u32, h: u32) -> Vec<u8> {
 /// Joins the rows (each in order from the left, level on the top edge) into one JPEG file.
 pub fn join_grid(rows: &[Vec<Part>]) -> Result<(Vec<u8>, GridReport), String> {
     let mut joined: Vec<(JpegCoefficients, u32, u32)> = Vec::with_capacity(rows.len());
-    let mut pixels: Vec<Vec<u8>> = Vec::with_capacity(rows.len());
     let (mut redone, mut padded) = (false, false);
     for row in rows {
         let (bytes, report) = join::join(row, Axis::Row)?;
         redone |= !report.redone.is_empty() || !report.strips.is_empty();
         padded |= !report.padded.is_empty();
-        pixels.push(row_pixels(row, report.w, report.h));
         joined.push((join::read(&bytes)?, report.w, report.h));
     }
     let channels = rows[0][0].channels;
-    let parts: Vec<Part> = joined.into_iter().zip(&pixels).map(|((coeffs, w, h), px)| Part { coeffs, w, h, pixels: px, channels }).collect();
+    // the pictures of the joined rows are made only when the column join saves a part again (review R41)
+    let sizes: Vec<(u32, u32)> = joined.iter().map(|j| (j.1, j.2)).collect();
+    let pixels: Vec<Vec<u8>> = if join::needs_pixels(&sizes, &joined[0].0, Axis::Column) {
+        rows.iter().zip(&joined).map(|(row, j)| row_pixels(row, j.1, j.2)).collect()
+    } else {
+        Vec::new()
+    };
+    let parts: Vec<Part> = joined
+        .into_iter()
+        .enumerate()
+        .map(|(i, (coeffs, w, h))| Part { coeffs, w, h, pixels: pixels.get(i).map_or(&[][..], |v| v.as_slice()), channels })
+        .collect();
     let (data, report) = join::join(&parts, Axis::Column)?;
     redone |= !report.redone.is_empty() || !report.strips.is_empty();
     padded |= !report.padded.is_empty();

@@ -75,7 +75,7 @@ impl App {
             }
             align_job::Event::Settled { pieces, turned, notes } => {
                 if let Some(auto) = &mut self.auto {
-                    auto.notes = notes;
+                    auto.notes.extend(notes);
                 }
                 for new in pieces {
                     if let Some(p) = self.sheet.piece_mut(new.id) {
@@ -88,6 +88,11 @@ impl App {
                 self.sheet.set_reshaped(id, scan);
             }
             align_job::Event::Failed(why) => self.failures.push(why),
+            align_job::Event::Note(line) => {
+                if let Some(auto) = self.auto.as_mut() {
+                    auto.notes.push(line);
+                }
+            }
             // kept by the aligner itself (`Aligner::poll`)
             align_job::Event::Searched { .. } => {}
             align_job::Event::Done { cancelled, fit } => {

@@ -1,6 +1,8 @@
 //! Order test for Side by side mode (design D54 slice B, D55, D56, D59, D63, D67): the pieces on the cells of the grid, which
 //! scan goes in which cell? The edges of the orders are compared; nothing slides.
 
+use std::sync::Arc;
+
 use super::gray::Cache;
 use super::group;
 use super::one::Run;
@@ -40,10 +42,12 @@ fn quarters(p: &Piece) -> Option<u32> {
 }
 
 /// The strip of `p` next to the cut at grey scale `f`.
-fn strip_of(cache: &mut Cache, p: &Piece, scan: &Scan, f: f64, quarters: u32, side: Side) -> Vec<u8> {
-    let gray = cache.gray(p, scan, f);
-    let plane: Plane = strip::turned(&gray.a, gray.w, gray.h, quarters);
-    strip::strip(&plane, side)
+fn strip_of(cache: &mut Cache, p: &Piece, scan: &Scan, f: f64, quarters: u32, side: Side) -> Arc<Vec<u8>> {
+    cache.strip_with((p.id, f.to_bits(), quarters, side as u8), |c| {
+        let gray = c.gray(p, scan, f);
+        let plane: Plane = strip::turned(&gray.a, gray.w, gray.h, quarters);
+        strip::strip(&plane, side)
+    })
 }
 
 impl Run<'_> {

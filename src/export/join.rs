@@ -246,6 +246,27 @@ fn tail_pixels(parts: &[Part], axis: Axis, offsets: &[u32], from: u32, total: u3
     out
 }
 
+/// Whether `join` of parts of these sizes (width, height) will read the pixels of the parts: a cut inside a tile, or a
+/// scan that ends inside a tile across the join. A little more often than needed is fine, less is not (review R41).
+pub fn needs_pixels(sizes: &[(u32, u32)], a: &JpegCoefficients, axis: Axis) -> bool {
+    let max = |f: fn(&ComponentCoefficients) -> u8| a.components.iter().map(f).max().unwrap_or(1);
+    let (tile, tile_cross) = match axis {
+        Axis::Row => (8 * u32::from(max(|c| c.h_sampling)), 8 * u32::from(max(|c| c.v_sampling))),
+        Axis::Column => (8 * u32::from(max(|c| c.v_sampling)), 8 * u32::from(max(|c| c.h_sampling))),
+    };
+    let along = |s: &(u32, u32)| if axis == Axis::Row { s.0 } else { s.1 };
+    let cross_of = |s: &(u32, u32)| if axis == Axis::Row { s.1 } else { s.0 };
+    let cross = sizes.iter().map(cross_of).max().unwrap_or(0);
+    let mut at = 0u32;
+    for (i, s) in sizes.iter().enumerate() {
+        if (i > 0 && at % tile != 0) || (cross_of(s) < cross && cross_of(s) % tile_cross != 0) {
+            return true;
+        }
+        at += along(s);
+    }
+    false
+}
+
 /// Joins the scans (already in order along `axis`, touching, level on the first edge) into one JPEG file.
 pub fn join(parts: &[Part], axis: Axis) -> Result<(Vec<u8>, Report), String> {
     let first = parts.first().ok_or("There is nothing to join.")?;

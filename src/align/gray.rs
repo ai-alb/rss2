@@ -19,9 +19,21 @@ pub struct Gray {
 pub struct Cache {
     plain: HashMap<(u32, u64), Arc<Gray>>,
     blurred: HashMap<(u32, u64, usize), Arc<Vec<f32>>>,
+    /// Edge strips of the order test: (piece, scale, quarter turns, side) (review R46).
+    strips: HashMap<(u32, u64, u32, u8), Arc<Vec<u8>>>,
 }
 
 impl Cache {
+    /// The strip under `key`, made by `make` the first time only.
+    pub fn strip_with(&mut self, key: (u32, u64, u32, u8), make: impl FnOnce(&mut Cache) -> Vec<u8>) -> Arc<Vec<u8>> {
+        if let Some(found) = self.strips.get(&key) {
+            return Arc::clone(found);
+        }
+        let made = Arc::new(make(self));
+        self.strips.insert(key, Arc::clone(&made));
+        made
+    }
+
     /// The cropped piece scaled by `f` (at most 1), white background, html luma formula.
     pub fn gray(&mut self, p: &Piece, scan: &Scan, f: f64) -> Arc<Gray> {
         let made = self.plain.entry((p.id, f.to_bits())).or_insert_with(|| {

@@ -47,6 +47,8 @@ pub enum Event {
     Reshaped { id: u32, scan: Arc<Scan> },
     /// A piece could not be placed.
     Failed(String),
+    /// A line about what Auto-Fix did (not a failure): shown in the done message without the red.
+    Note(String),
     /// The run is over and the graphics card was given up: `gpu_error` says why.
     Searched { gpu_error: String },
     /// The run is over. `fit`: show the whole layout.
@@ -239,7 +241,7 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     // side by side: pieces may have been added in the wrong order; only the order is tested, nothing slides
     if align && run.params.butt {
         if let Some(line) = run.order_pair(&mut done.pieces, &mut done.rows, &mut done.cols, grid.2) {
-            send(Event::Failed(line));
+            send(Event::Note(line));
         }
     }
     send(Event::Arranged { pieces: done.pieces.clone(), rows: done.rows, cols: done.cols, guess: done.guess });
