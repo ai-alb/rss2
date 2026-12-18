@@ -11,13 +11,20 @@ use crate::view::canvas::{Canvas, Mode};
 const CARD: egui::Vec2 = vec2(440.0, 200.0);
 const RADIUS: f32 = 16.0;
 
+/// What a click on the drop card asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CardPick {
+    Files,
+    Folder,
+}
+
 /// Shows the stage. `dropping`: files are dragged over the window, show the overlay (html `#drop`, 141, 1052-1066).
-/// Returns true when the drop card was clicked, and true when the running job's Cancel was. `working`:
+/// Returns what the drop card was clicked for (the card: scan files, the line under it: a folder), and true when the running job's Cancel was. `working`:
 /// what that job is doing, shows the busy overlay. `enabled` is false while a question is open or a job runs.
 /// `hidden`: the sidebar is not shown; the toolbar button flips it.
 /// `settings` are the Export card's, the Final look follows them. `map` holds the keys, the Help window changes them.
-pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut super::help::State, working: Option<&str>, map: &mut KeyMap, hidden: &mut bool) -> (bool, bool) {
-    let mut clicked = false;
+pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: bool, settings: &Settings, dropping: bool, help: &mut super::help::State, working: Option<&str>, map: &mut KeyMap, hidden: &mut bool) -> (Option<CardPick>, bool) {
+    let mut clicked = None;
     let mut stop = false;
     let frame = egui::Frame::new().fill(theme::STAGE);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
@@ -29,9 +36,16 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
         if sheet.pieces.is_empty() {
             canvas.fin.release();
             let card = Rect::from_center_size(area.center(), CARD.min(area.size() - vec2(40.0, 40.0)));
-            drop_card(ui.painter(), card);
-            let response = ui.interact(card, ui.make_persistent_id("drop card"), Sense::click());
-            clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
+            // the folder line is made after the card, so it takes the clicks over its own rect
+            let files = ui.interact(card, ui.make_persistent_id("drop card"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let link = folder_link(card);
+            let folder = ui.interact(link, ui.make_persistent_id("drop card folder"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            drop_card(ui.painter(), card, link, folder.hovered());
+            if folder.clicked() {
+                clicked = Some(CardPick::Folder);
+            } else if files.clicked() {
+                clicked = Some(CardPick::Files);
+            }
         } else {
             canvas.show(ui, area, sheet, enabled, settings, &*map);
         }
@@ -110,7 +124,12 @@ fn drop_overlay(ctx: &egui::Context, area: Rect) {
     painter.text(r.center(), Align2::CENTER_CENTER, "Drop all scans here", theme::semibold(16.8), theme::TEXT);
 }
 
-fn drop_card(painter: &egui::Painter, card: Rect) {
+/// The clickable line under the card text: add a folder instead of files.
+fn folder_link(card: Rect) -> Rect {
+    Rect::from_center_size(pos2(card.center().x, card.top() + 170.0), vec2(150.0, 24.0))
+}
+
+fn drop_card(painter: &egui::Painter, card: Rect, link: Rect, link_hot: bool) {
     painter.rect_filled(card, RADIUS, theme::SURF);
     let outline = rounded_outline(card.shrink(1.0), RADIUS - 1.0);
     painter.extend(Shape::dashed_line(&outline, Stroke::new(2.0, theme::LINE2), 6.0, 4.0));
@@ -123,6 +142,9 @@ fn drop_card(painter: &egui::Painter, card: Rect) {
     };
     line(113.0, "Drop your scans here", theme::semibold(15.4), theme::TEXT);
     line(141.0, "or click to add scans · any order, any rotation", theme::regular(12.0), theme::MUTED);
+    let colour = if link_hot { theme::TEXT } else { theme::ACCENT_TEXT };
+    let text = painter.text(link.center(), Align2::CENTER_CENTER, "or add a folder", theme::regular(12.0), colour);
+    painter.line_segment([pos2(text.left(), text.bottom() + 1.0), pos2(text.right(), text.bottom() + 1.0)], Stroke::new(1.0, colour));
 }
 
 /// Closed path round a rounded rectangle, for the dashed border.

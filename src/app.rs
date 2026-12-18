@@ -502,7 +502,7 @@ impl eframe::App for App {
         let free = working.is_none() && !capturing;
         let dropping = hovering && working.is_none() && !self.loader.busy();
         self.help.settings_changed = self.saver.changed();
-        let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export.effective(), dropping, &mut self.help, working.as_deref(), &mut self.keys, &mut self.side_hidden);
+        let (card, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export.effective(), dropping, &mut self.help, working.as_deref(), &mut self.keys, &mut self.side_hidden);
         if stop {
             // only one of the two runs; a flag set on the idle one is cleared at its next start
             self.aligner.cancel();
@@ -535,8 +535,10 @@ impl eframe::App for App {
         if let Some(action) = action {
             self.act(&ctx, action);
         }
-        if clicked {
-            self.start(&ctx, None);
+        match card {
+            Some(stage::CardPick::Files) => self.start(&ctx, None),
+            Some(stage::CardPick::Folder) => self.start_folder(&ctx),
+            None => {}
         }
     }
 }
