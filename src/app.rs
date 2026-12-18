@@ -437,6 +437,25 @@ impl eframe::App for App {
             self.side_hidden = !self.side_hidden;
         }
 
+        // Delete removes the selected piece (same as its Remove button, one undo step), unless a number is being
+        // typed, a job runs, the question or Help is open, a canvas mode is on, or the key was given to an action
+        let taken = crate::keys::ALL.iter().any(|&act| self.keys.get(act) == egui::Key::Delete);
+        let delete_key = !taken
+            && !self.confirming
+            && !capturing
+            && !self.help.open
+            && !ctx.text_edit_focused()
+            && !(self.aligner.busy() || self.exporter.busy() || self.loader.busy())
+            && !(self.canvas.cropping || self.canvas.framing || self.canvas.turning || self.canvas.dragging())
+            && self.sheet.sel.is_some()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
+        if delete_key {
+            if let Some(id) = self.sheet.sel {
+                self.sheet.remove(id);
+                self.dpi_from_scans();
+            }
+        }
+
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let locked = self.aligner.busy() || self.exporter.busy();
         let estimate_view = self.estimate_view();

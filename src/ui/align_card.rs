@@ -31,7 +31,7 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap
     if redo_button(ui, row[1], &redo_key, sheet.redo_label()) {
         *action = Some(Action::Redo);
     }
-    status(ui, sheet);
+    status(ui, sheet, params.butt);
 
     if params.butt {
         return;
@@ -94,7 +94,7 @@ fn boxed(ui: &mut egui::Ui, text: &str, colour: egui::Color32) -> egui::Response
 }
 
 /// Html `updateStatus`: the weakest match and what happened to the rotation.
-fn status(ui: &mut egui::Ui, sheet: &Sheet) {
+fn status(ui: &mut egui::Ui, sheet: &Sheet, butt: bool) {
     let visible = || sheet.pieces.iter().filter(|p| p.visible);
     if visible().count() < 2 {
         return;
@@ -111,7 +111,10 @@ fn status(ui: &mut egui::Ui, sheet: &Sheet) {
         Some(score) => (format!("Alignment {:.0} %", score * 100.0), theme::OK),
         None => ("Alignment: not run yet".to_string(), theme::MUTED),
     };
-    boxed(ui, &text, colour);
+    // side by side: nothing is matched, so there is no match to rate
+    if !butt {
+        boxed(ui, &text, colour);
+    }
     let rotated = visible().any(|p| {
         let turned = p.rot.rem_euclid(360.0);
         turned > 0.5 && turned < 359.5
