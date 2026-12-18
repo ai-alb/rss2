@@ -78,7 +78,7 @@ pub(super) fn bar_frame() -> egui::Frame {
 }
 
 fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
-    let tip = "Display mode. Normal: top piece wins. See-through: pieces multiplied, best for checking alignment. Final look: live preview of the export. Alt + scroll to cycle.";
+    let tip = "Display mode. Normal: top piece wins. See-through: pieces multiplied, best for checking alignment. Final look: live preview of the export. Blur check: soft parts of the overlaps in red, the sharper copy that replaces them in green. Alt + scroll to cycle.";
     ui.scope(|ui| {
         let radius = egui::CornerRadius::same(8);
         let widgets = &mut ui.style_mut().visuals.widgets;
@@ -92,8 +92,9 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
             Mode::Normal => "Normal (top wins)",
             Mode::SeeThrough => "See-through",
             Mode::Final => "Final look",
+            Mode::Blur => "Blur check",
         };
-        const MODES: [Mode; 3] = [Mode::Normal, Mode::SeeThrough, Mode::Final];
+        const MODES: [Mode; 4] = [Mode::Normal, Mode::SeeThrough, Mode::Final, Mode::Blur];
         let combo = egui::ComboBox::from_id_salt("display mode")
             .selected_text(egui::RichText::new(label).size(FONT))
             .width(118.0)
@@ -101,6 +102,7 @@ fn mode_select(ui: &mut egui::Ui, mode: &mut Mode) {
                 ui.selectable_value(mode, Mode::Normal, "Normal (top wins)");
                 ui.selectable_value(mode, Mode::SeeThrough, "See-through");
                 ui.selectable_value(mode, Mode::Final, "Final look");
+                ui.selectable_value(mode, Mode::Blur, "Blur check");
             })
             .response
             .on_hover_text(tip);

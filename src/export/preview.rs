@@ -81,6 +81,14 @@ pub struct Request {
     pub h: u32,
     pub k: f64,
     pub ds: f64,
+    /// The `Blur check` display: the picture is tinted where a soft part was found (design D52).
+    pub tint: bool,
+}
+
+/// A finished render: the picture and, for the `Blur check` display, how many tiles had a soft part.
+pub struct Out {
+    pub rgba: Vec<u8>,
+    pub soft_tiles: Option<u32>,
 }
 
 /// The pieces placed in the output, never snapped to whole pixels (html `nearest: false`).
@@ -112,10 +120,36 @@ fn rgba(rgb: &[u8]) -> Vec<u8> {
 }
 
 /// Renders the picture of `req` as RGBA. Stops with `Stop::Cancelled` soon after `cancel` is set.
-pub fn render(req: &Request, cache: &PieceCache, cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
+pub fn render(req: &Request, cache: &PieceCache, cancel: &AtomicBool) -> Result<Out, Stop> {
     let s = &req.settings;
     let plan = Plan { min_x: req.x0, min_y: req.y0, w: req.w, h: req.h, sc: req.k };
     let mut placed = layers(req, cache, cancel)?;
+    if req.tint && blur::enabled(s) {
+        return tinted(req, &mut placed, cancel);
+    }
+    plain(req, placed, &plan, cancel).map(|rgba| Out { rgba, soft_tiles: None })
+}
+
+/// The `Blur check` picture: the compose with the check, red / green where a soft part was found. No
+/// levelling, grey or clean-up: this display is about sharpness only.
+fn tinted(req: &Request, placed: &mut [Layer], cancel: &AtomicBool) -> Result<Out, Stop> {
+    let s = &req.settings;
+    let (w, h) = (req.w as usize, req.h as usize);
+    let blend = s.blend_px.max(0.0) * req.k;
+    let before = Scene { w, h, layers: placed, seam: s.seam, blend }.render(cancel, &|_, _| {})?;
+    let report = blur::apply(placed, w, h, blend, req.k, cancel);
+    let after = Scene { w, h, layers: placed, seam: s.seam, blend }.render(cancel, &|_, _| {})?;
+    let mut rgba = rgba(&after);
+    let soft_tiles = report.as_ref().map(blur::Report::soft_tiles);
+    if let Some(r) = &report {
+        blur::tint(&mut rgba, &before, placed, w, h, r);
+    }
+    Ok(Out { rgba, soft_tiles })
+}
+
+/// The picture as the export makes it.
+fn plain(req: &Request, mut placed: Vec<Layer>, plan: &Plan, cancel: &AtomicBool) -> Result<Vec<u8>, Stop> {
+    let s = &req.settings;
     blur::for_settings(&mut placed, req.w as usize, req.h as usize, s, plan.sc, cancel);
     let scene = Scene { w: req.w as usize, h: req.h as usize, layers: &placed, seam: s.seam, blend: s.blend_px.max(0.0) * plan.sc };
     let rgb = scene.render(cancel, &|_, _| {})?;

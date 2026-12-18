@@ -89,6 +89,17 @@ impl Field {
 pub struct Report {
     /// Per piece (drawing order): tiles where it is the softer one, tiles measured against another piece.
     pub count: Vec<(u32, u32)>,
+    /// Tiles per row of `flagged`.
+    tx: usize,
+    /// Per tile: one piece is clearly softer than another there.
+    flagged: Vec<bool>,
+}
+
+impl Report {
+    /// Tiles where a soft part was found.
+    pub fn soft_tiles(&self) -> u32 {
+        self.flagged.iter().filter(|f| **f).count() as u32
+    }
 }
 
 /// Energy and point count per tile of one piece, over its own pixels that another piece covers.
@@ -157,6 +168,7 @@ pub fn apply(layers: &mut [Layer], w: usize, h: usize, blend: f64, sc: f64, canc
     }
     let mut fields = vec![vec![0.0f32; tx * ty]; n];
     let mut count = vec![(0u32, 0u32); n];
+    let mut flagged = vec![false; tx * ty];
     for t in 0..tx * ty {
         let tiles: Vec<(f64, u32)> = per.iter().map(|p| p[t]).collect();
         for (i, tile) in tiles.iter().enumerate() {
@@ -167,6 +179,7 @@ pub fn apply(layers: &mut [Layer], w: usize, h: usize, blend: f64, sc: f64, canc
         if let Some((best, s)) = decide(&tiles) {
             fields[best][t] = s;
             if s > 0.0 {
+                flagged[t] = true;
                 for (i, tile) in tiles.iter().enumerate() {
                     if i != best && tile.1 >= MIN_POINTS {
                         count[i].0 += 1;
@@ -180,12 +193,17 @@ pub fn apply(layers: &mut [Layer], w: usize, h: usize, blend: f64, sc: f64, canc
             layer.set_bias(Arc::new(Field { tx, ty, v, reach: REACH * sc, fade: (3.0 * blend).max(24.0 * sc) }));
         }
     }
-    Some(Report { count })
+    Some(Report { count, tx, flagged })
+}
+
+/// The settings ask for the check: blend seam and the Export checkbox on.
+pub fn enabled(s: &Settings) -> bool {
+    s.blur && s.seam == Seam::Blend
 }
 
 /// `apply` when the settings ask for it (blend seam, check on); `plan_w` x `plan_h` is the output.
 pub fn for_settings(layers: &mut [Layer], plan_w: usize, plan_h: usize, s: &Settings, sc: f64, cancel: &AtomicBool) -> Option<Report> {
-    if !s.blur || s.seam != Seam::Blend {
+    if !enabled(s) {
         return None;
     }
     apply(layers, plan_w, plan_h, s.blend_px.max(0.0) * sc, sc, cancel)
@@ -205,4 +223,39 @@ pub fn sentence(report: &Report, names: &[String]) -> String {
         return String::new();
     }
     format!("Blur check: softer than the overlapping scan: {}. The sharper copy was used there.", soft.join(", "))
+}
+
+/// Red tint colour and green tint colour of the `Blur check` display, and how strongly they cover.
+const RED: [i32; 3] = [255, 70, 70];
+const GREEN: [i32; 3] = [60, 210, 120];
+const TINT: i32 = 45;
+/// Summed channel difference from which a pixel counts as replaced by the sharper copy.
+const CHANGED: i32 = 12;
+
+/// Colours the picture for the `Blur check` display (design D52). `out` is RGBA of the picture with the
+/// check, `before` is RGB of the same picture without it. In tiles where a soft part was found, pixels two
+/// pieces cover are tinted: green where the check changed them (the sharper copy is shown), red where the
+/// soft scan is still shown.
+pub fn tint(out: &mut [u8], before: &[u8], layers: &[Layer], w: usize, h: usize, report: &Report) {
+    for y in 0..h {
+        let row = y / TILE as usize * report.tx;
+        for x in 0..w {
+            if !report.flagged.get(row + x / TILE as usize).copied().unwrap_or(false) {
+                continue;
+            }
+            let (xi, yi) = (x as i64, y as i64);
+            if layers.iter().filter(|l| l.covers(xi, yi, EDGE)).count() < 2 {
+                continue;
+            }
+            let i = y * w + x;
+            let (Some(px), Some(was)) = (out.get_mut(i * 4..i * 4 + 3), before.get(i * 3..i * 3 + 3)) else {
+                continue;
+            };
+            let diff: i32 = px.iter().zip(was).map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs()).sum();
+            let c = if diff > CHANGED { GREEN } else { RED };
+            for (v, t) in px.iter_mut().zip(c) {
+                *v = ((i32::from(*v) * (100 - TINT) + t * TINT) / 100) as u8;
+            }
+        }
+    }
 }

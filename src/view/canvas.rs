@@ -22,6 +22,8 @@ pub enum Mode {
     SeeThrough,
     /// The export's look (blend, levelling, grey or clean palette) drawn over the pieces, html `final`.
     Final,
+    /// The Final look with the soft parts of the overlaps tinted red and the sharper copy green (design D52).
+    Blur,
 }
 
 enum Drag {
@@ -150,11 +152,11 @@ impl Canvas {
             self.wheel(ui, &response, stage, ppp);
             self.keys(ui, stage, sheet, ppp, map);
         }
-        if self.mode != Mode::Final {
+        if !matches!(self.mode, Mode::Final | Mode::Blur) {
             // html 1045: leaving the mode frees the picture and stops the render
             self.fin.release();
         } else if !self.cropping && !self.framing && sheet.pieces.iter().any(|p| p.visible) {
-            self.fin.step(ui.ctx(), stage, self.view, ppp, sheet, settings);
+            self.fin.step(ui.ctx(), stage, self.view, ppp, sheet, settings, self.mode == Mode::Blur);
         }
         self.draw(ui, stage, sheet, ppp);
     }

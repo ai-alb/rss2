@@ -47,7 +47,7 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
             Some(toolbar::Tool::Actual) => canvas.view.actual(w / 2.0, h / 2.0, ppp),
             None => {}
         }
-        toolbar::hud(&ui.painter_at(area), area, &hud_text(canvas, sheet, ppp));
+        toolbar::hud(&ui.painter_at(area), area, &hud_text(canvas, sheet, settings, ppp));
         if dropping {
             drop_overlay(ui.ctx(), area);
         }
@@ -59,7 +59,7 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, sheet: &mut Sheet, enabled: 
 }
 
 /// Html `#hud`: the zoom and the size of the output canvas.
-fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
+fn hud_text(canvas: &Canvas, sheet: &Sheet, settings: &crate::export::plan::Settings, ppp: f64) -> String {
     let digits = if canvas.view.pixels(ppp) < 0.1 { 1 } else { 0 };
     let mut text = format!("zoom {:.digits$} %", canvas.view.percent(ppp));
     if let Some(b) = sheet.canvas() {
@@ -78,6 +78,19 @@ fn hud_text(canvas: &Canvas, sheet: &Sheet, ppp: f64) -> String {
             text.push_str(" \u{b7} final look is off while cropping");
         } else if canvas.fin.busy {
             text.push_str(" \u{b7} rendering final look\u{2026}");
+        }
+    }
+    if canvas.mode == Mode::Blur {
+        if canvas.cropping || canvas.framing {
+            text.push_str(" \u{b7} blur check is off while cropping");
+        } else if !crate::export::blur::enabled(settings) {
+            text.push_str(" \u{b7} blur check needs the Blend seam and \"Use the sharper scan in overlaps\" (Export, More)");
+        } else if canvas.fin.busy {
+            text.push_str(" \u{b7} checking blur\u{2026}");
+        } else if canvas.fin.soft_tiles() == Some(0) {
+            text.push_str(" \u{b7} no soft part found in the overlaps");
+        } else {
+            text.push_str(" \u{b7} red: soft scan still shown \u{b7} green: sharper copy used");
         }
     }
     text

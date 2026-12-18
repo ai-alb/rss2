@@ -83,7 +83,7 @@ impl Canvas {
         let alive = sheet.pieces.iter().map(|p| p.id).collect();
         painter.add(egui_wgpu::Callback::new_paint_callback(stage, Frame { draws, alive, multiply }));
         // the export's look over the plain pieces, once it is ready (html 734-737); not while cropping
-        if self.mode == Mode::Final && !self.cropping && !self.framing {
+        if matches!(self.mode, Mode::Final | Mode::Blur) && !self.cropping && !self.framing {
             if let Some((texture, [x, y, w, h])) = self.fin.ready() {
                 let rect = Rect::from_two_pos(at(x, y), at(x + w, y + h));
                 painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);

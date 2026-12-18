@@ -14,7 +14,7 @@ use eframe::egui::{self, Rect};
 use super::camera::View;
 use crate::export::compose::Stop;
 use crate::export::plan::{Format, Seam, Settings};
-use crate::export::preview::{self, PieceCache, Request};
+use crate::export::preview::{self, Out, PieceCache, Request};
 use crate::io::decode::Scan;
 use crate::model::piece::{Bounds, Piece};
 use crate::model::sheet::Sheet;
@@ -47,6 +47,8 @@ struct Shown {
     ww: f64,
     wh: f64,
     tex: egui::TextureHandle,
+    /// `Blur check` only: tiles where a soft part was found.
+    soft: Option<u32>,
 }
 
 pub struct Fin {
@@ -54,7 +56,7 @@ pub struct Fin {
     cancel: Arc<AtomicBool>,
     /// Held by the render that is working: a newer render waits for it, so only one builds piece pictures at a time.
     turn: Arc<Mutex<()>>,
-    rx: Option<Receiver<Result<Vec<u8>, Stop>>>,
+    rx: Option<Receiver<Result<Out, Stop>>>,
     /// What the running or the last render was asked for: pieces + settings, and the view.
     asked: Option<(u64, u64)>,
     /// A change that waits until it has rested, and since when.
@@ -109,6 +111,11 @@ impl Fin {
         self.error.take()
     }
 
+    /// `Blur check`: how many tiles with a soft part the picture on show has, once it matches this frame.
+    pub fn soft_tiles(&self) -> Option<u32> {
+        self.shown.as_ref().filter(|s| s.sig == self.now).and_then(|s| s.soft)
+    }
+
     /// The picture to draw, once it matches the pieces and settings of this frame: its texture and the
     /// part of the sheet it covers (x, y, width, height).
     pub fn ready(&self) -> Option<(egui::TextureId, [f64; 4])> {
@@ -118,9 +125,10 @@ impl Fin {
 
     /// Once per frame while the Final look is on: takes a finished picture, and asks for a new one when
     /// something changed and has rested.
-    pub fn step(&mut self, ctx: &egui::Context, stage: Rect, view: View, ppp: f64, sheet: &Sheet, settings: &Settings) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(&mut self, ctx: &egui::Context, stage: Rect, view: View, ppp: f64, sheet: &Sheet, settings: &Settings, tint: bool) {
         self.active = true;
-        self.now = signature(sheet, settings);
+        self.now = signature(sheet, settings, tint);
         self.poll(ctx);
         let Some(bounds) = sheet.canvas() else {
             return;
@@ -144,7 +152,7 @@ impl Fin {
             return;
         }
         self.waiting = None;
-        self.start(ctx, key, bounds, stage, view, ppp, sheet, settings);
+        self.start(ctx, key, bounds, stage, view, ppp, sheet, settings, tint);
     }
 
     /// Takes the result of the worker, if it is there.
@@ -167,10 +175,10 @@ impl Fin {
             return;
         };
         match result {
-            Ok(rgba) => {
-                let image = egui::ColorImage::from_rgba_unmultiplied([c.w, c.h], &rgba);
+            Ok(out) => {
+                let image = egui::ColorImage::from_rgba_unmultiplied([c.w, c.h], &out.rgba);
                 let tex = ctx.load_texture("final look", image, egui::TextureOptions::LINEAR);
-                self.shown = Some(Shown { sig: c.sig, x0: c.x0, y0: c.y0, ww: c.ww, wh: c.wh, tex });
+                self.shown = Some(Shown { sig: c.sig, x0: c.x0, y0: c.y0, ww: c.ww, wh: c.wh, tex, soft: out.soft_tiles });
             }
             Err(Stop::Cancelled) => {}
             Err(Stop::Failed(text)) => self.error = Some(text),
@@ -180,7 +188,7 @@ impl Fin {
     /// Html `renderFin` 1966-1979: the part of the sheet in view plus a pad, clipped to the pieces; the
     /// scale is one output pixel per screen pixel at most, shrunk for big parts.
     #[allow(clippy::too_many_arguments)]
-    fn start(&mut self, ctx: &egui::Context, key: (u64, u64), b: Bounds, stage: Rect, view: View, ppp: f64, sheet: &Sheet, settings: &Settings) {
+    fn start(&mut self, ctx: &egui::Context, key: (u64, u64), b: Bounds, stage: Rect, view: View, ppp: f64, sheet: &Sheet, settings: &Settings, tint: bool) {
         // a newer request stops an older one, also when there is nothing to draw (html `++finJob`)
         self.cancel.store(true, Ordering::Relaxed);
         self.rx = None;
@@ -221,7 +229,7 @@ impl Fin {
         self.cache.keep(&ids);
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Arc::clone(&cancel);
-        let request = Request { pieces, settings: settings.clone(), x0, y0, w: w as u32, h: h as u32, k, ds };
+        let request = Request { pieces, settings: settings.clone(), x0, y0, w: w as u32, h: h as u32, k, ds, tint };
         let cache = Arc::clone(&self.cache);
         let turn = Arc::clone(&self.turn);
         let (tx, rx) = channel();
@@ -241,11 +249,11 @@ impl Fin {
 
 /// Everything that changes the look except the view (html `finSig`): the settings the look depends on and
 /// the visible pieces with image, pose and crop.
-fn signature(sheet: &Sheet, s: &Settings) -> u64 {
+fn signature(sheet: &Sheet, s: &Settings, tint: bool) -> u64 {
     let round = |v: f64, m: f64| (v * m).round() as i64;
     let mut h = DefaultHasher::new();
     (sheet.frame.l, sheet.frame.t, sheet.frame.r, sheet.frame.b).hash(&mut h);
-    (s.seam == Seam::Blend, round(s.blend_px, 100.0), s.level, round(s.level_pct, 100.0), s.gray, s.format == Format::Jpeg, s.clean, s.clean_colours, round(s.clean_boost, 100.0), s.blur)
+    (s.seam == Seam::Blend, round(s.blend_px, 100.0), s.level, round(s.level_pct, 100.0), s.gray, s.format == Format::Jpeg, s.clean, s.clean_colours, round(s.clean_boost, 100.0), s.blur, tint)
         .hash(&mut h);
     for p in sheet.pieces.iter().filter(|p| p.visible) {
         let image = sheet.images.get(&p.id).map_or(0, |a| Arc::as_ptr(a) as usize);
