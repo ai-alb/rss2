@@ -37,6 +37,8 @@ pub struct Settings {
     pub blur: bool,
     /// Side by side mode is on (copied from the Align settings each frame, not saved): see `effective`.
     pub butt: bool,
+    /// Side by side (design D69): all scans go in one image. Off: each continuation pair is its own image.
+    pub one_image: bool,
     /// Width of the soft blend in output pixels at 100 %.
     pub blend_px: f64,
     /// Resolution written into the file.
@@ -95,6 +97,7 @@ impl Settings {
             seam: Seam::Blend,
             blur: true,
             butt: false,
+            one_image: false,
             blend_px: 40.0,
             dpi: DPI,
             dpi_typed: false,

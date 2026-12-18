@@ -44,6 +44,8 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
     if s.butt {
         // side by side (design D56, D57): the scans go out as they are, in the format they came in
         ui.label(RichText::new("Side by side: JPEG in, JPEG out. PNG in, PNG out. The scans are joined as they are: no re-encode, no levelling, no clean palette, no blending.").size(10.36).color(theme::MUTED));
+        let tip = "Off: each continuation pair (found by Reorder, framed in teal) is saved as its own image, a scan without a pair as its own file. On: all scans in one image.";
+        super::check::checkbox(ui, &mut s.one_image, "One image of all scans").on_hover_text(tip);
     }
     let tip = "Even out the paper tone between pieces so the white matches across seams.";
     if !s.butt {

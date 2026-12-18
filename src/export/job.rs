@@ -18,6 +18,7 @@ use super::estimate::Sizes;
 use super::join_run;
 use super::pdf;
 use super::plan::{self, Format, Plan, Seam, Settings};
+use super::units;
 use crate::io::decode::Scan;
 use crate::model::piece::Piece;
 
@@ -111,7 +112,7 @@ impl Exporter {
 
 /// Writes `data` to a side file next to `path`, then moves it over `path`: a full disk or a stop in the
 /// middle of the write never leaves a cut file in place of an older one.
-fn save(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub(super) fn save(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut side = path.as_os_str().to_owned();
     side.push(".tmp");
     let side = PathBuf::from(side);
@@ -123,7 +124,7 @@ fn save(path: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Size in MB with one decimal (html `mb`).
-fn mb(bytes: usize) -> String {
+pub(super) fn mb(bytes: usize) -> String {
     format!("{:.1}", bytes as f64 / 1_048_576.0)
 }
 
@@ -139,13 +140,35 @@ fn export(
     estimate: Option<Sizes>,
 ) -> Result<(String, bool), Stop> {
     let say = |text: String| send(Event::Working(text));
+    // Side by side (design D69): each continuation pair is its own image, unless the user wants one image of all
+    if s.butt && !s.one_image {
+        let groups = units::groups(pieces);
+        if groups.iter().any(|g| g.len() > 1) {
+            return units::export_units(&say, cancel, pieces, &groups, s, folder, as_pdf);
+        }
+    }
+    let r = render(&say, cancel, pieces, plan, s, estimate)?;
+    finish(&say, cancel, &r.plan, s, folder, as_pdf, r.data, r.ext, r.notes)
+}
+
+/// The encoded picture of these pieces, not saved yet.
+pub(super) struct Rendered {
+    pub data: Vec<u8>,
+    /// `png` or `jpg`.
+    pub ext: &'static str,
+    /// The size of the picture (the joined size for the lossless join).
+    pub plan: Plan,
+    pub notes: Notes,
+}
+
+/// Stitches (or joins) the pieces and encodes the picture.
+pub(super) fn render(say: &dyn Fn(String), cancel: &AtomicBool, pieces: &[(Piece, Arc<Scan>)], plan: &Plan, s: &Settings, estimate: Option<Sizes>) -> Result<Rendered, Stop> {
     // Side by side (design D57): JPEG scans are joined as they are, PNG scans go out as PNG, pixel for pixel
-    let joined = if s.butt { join_run::run(pieces, &say)? } else { None };
+    let joined = if s.butt { join_run::run(pieces, say)? } else { None };
     if let Some(j) = joined {
         let notes = Notes { msg: j.text, bad: false, blur: String::new(), estimate: None, first_quality: false, timing: None };
         // the size of the joined picture, not the sheet's rounded box
-        let plan = Plan { w: j.w, h: j.h, ..*plan };
-        return finish(&say, cancel, &plan, s, folder, as_pdf, j.data, "jpg", notes);
+        return Ok(Rendered { data: j.data, ext: "jpg", plan: Plan { w: j.w, h: j.h, ..*plan }, notes });
     }
     let forced;
     let s = if s.butt && s.format != Format::Png {
@@ -156,7 +179,7 @@ fn export(
     };
     let started = Instant::now();
     let (rgb, blur_text) = {
-        let mut layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, &say)?;
+        let mut layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, say)?;
         if blur::enabled(s) && layers.len() > 1 {
             say("Checking sharpness of the overlaps\u{2026}".to_string());
         }
@@ -181,7 +204,7 @@ fn export(
     let encoding = Instant::now();
     let mut msg = String::new();
     let mut bad = false;
-    let mut chosen: Option<(Vec<u8>, &str)> = None;
+    let mut chosen: Option<(Vec<u8>, &'static str)> = None;
     // the estimate is for the JPEG at the first quality only
     let mut first_quality = true;
     if s.format != Format::Jpeg {
@@ -220,7 +243,7 @@ fn export(
                 return Err(Stop::Cancelled);
             }
             say("Finding the best JPEG quality\u{2026}".to_string());
-            let fit = encode::jpeg_fit(&pic, max, dpi, cancel, &say)?;
+            let fit = encode::jpeg_fit(&pic, max, dpi, cancel, say)?;
             if msg.is_empty() {
                 msg = "Saved as JPEG".to_string();
             }
@@ -238,13 +261,13 @@ fn export(
         return Err(Stop::Cancelled);
     }
     let notes = Notes { msg, bad, blur: blur_text, estimate, first_quality, timing: Some((rendered, encoded)) };
-    finish(&say, cancel, plan, s, folder, as_pdf, data, ext, notes)
+    Ok(Rendered { data, ext, plan: *plan, notes })
 }
 
 /// What the export tells the user besides the file.
-struct Notes {
-    msg: String,
-    bad: bool,
+pub(super) struct Notes {
+    pub msg: String,
+    pub bad: bool,
     blur: String,
     estimate: Option<Sizes>,
     first_quality: bool,

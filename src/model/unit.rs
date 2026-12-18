@@ -40,8 +40,8 @@ pub fn heal(pieces: &mut [Piece]) {
 }
 
 /// The units of the sheet: a pair (left half first) or a single piece, as places in `pieces`, in drawing order of
-/// their first piece.
-fn units(pieces: &[Piece]) -> Vec<Vec<usize>> {
+/// their first piece. Each unit goes left half first.
+pub fn units(pieces: &[Piece]) -> Vec<Vec<usize>> {
     let mut done = vec![false; pieces.len()];
     let mut out = Vec::new();
     for i in 0..pieces.len() {
