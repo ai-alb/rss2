@@ -237,8 +237,10 @@ impl App {
             (rows, notes) = estimate::rows(&sizes, settings);
         }
         let running = self.estimator.busy();
+        // Side by side: the size of each image Download writes (design D69), no estimate run
+        let (images, together) = if settings.butt { crate::export::pair_sizes::view(&self.sheet, settings) } else { Default::default() };
         // the running estimate itself blocks nothing here: `running` swaps the button
-        EstimateView { enabled: blocked.is_none() && !running, running, hint: blocked.unwrap_or("").to_string(), rows, notes, outdated }
+        EstimateView { enabled: blocked.is_none() && !running, running, hint: blocked.unwrap_or("").to_string(), rows, notes, outdated, images, together }
     }
 
     /// Draws a few strips of the stitched image and guesses the file sizes, on a worker thread.

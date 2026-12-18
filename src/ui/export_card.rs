@@ -26,6 +26,10 @@ pub struct EstimateView {
     pub notes: Vec<String>,
     /// The layout or a setting changed since the rows were made.
     pub outdated: bool,
+    /// Side by side (design D69): per image Download would write, (file, size words, can not be joined).
+    pub images: Vec<(String, String, bool)>,
+    /// Side by side: the line under the images (all together), empty when none.
+    pub together: String,
 }
 
 pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mut Option<Action>) {
@@ -63,8 +67,10 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
         super::check::checkbox(ui, &mut s.clean, "Clean scan noise (keeps colour, much smaller PNG)").on_hover_text(tip);
     }
 
-    // the join writes the scans' own data: its size is the sum of the files, nothing to estimate
-    if !s.butt {
+    // the join writes the scans' own data: its size is the sum of the files, listed per image, nothing to press
+    if s.butt {
+        images_block(ui, est);
+    } else {
         estimate_block(ui, est, action);
     }
 
@@ -160,6 +166,29 @@ fn estimate_block(ui: &mut egui::Ui, est: &EstimateView, action: &mut Option<Act
         for note in &est.notes {
             ui.add_space(4.0);
             ui.label(RichText::new(note).size(11.5).color(theme::WARN));
+        }
+    });
+}
+
+/// Side by side (design D69): the files Download writes, each with its size, and the total.
+fn images_block(ui: &mut egui::Ui, est: &EstimateView) {
+    if est.images.is_empty() {
+        return;
+    }
+    egui::Frame::new().fill(theme::SURF2).stroke(Stroke::new(1.0, theme::LINE2)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 3.0;
+        for (file, size, bad) in &est.images {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(file).size(12.0).color(theme::TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(size).font(theme::semibold(12.6)).color(if *bad { theme::WARN } else { theme::TEXT }));
+                });
+            });
+        }
+        if !est.together.is_empty() {
+            ui.add_space(4.0);
+            ui.label(RichText::new(&est.together).font(theme::semibold(12.6)).color(theme::TEXT));
         }
     });
 }
