@@ -298,7 +298,7 @@ impl App {
             Action::Piece(PieceAction::AutoFix) => self.auto_fix(ctx, false),
             Action::Piece(PieceAction::Replace) => {
                 if let Some(cell) = self.sheet.selected().map(|p| (p.row, p.col)) {
-                    self.start(ctx, Some(cell), None);
+                    self.start(ctx, Some(cell));
                 }
             }
             Action::Piece(action) => self.act_piece(action),
@@ -315,9 +315,9 @@ impl App {
             Action::Grid(on) => self.canvas.grid = on,
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
-            Action::AddMany => self.start(ctx, None, None),
+            Action::AddMany => self.start(ctx, None),
             Action::AddFolder => self.start_folder(ctx),
-            Action::AddOne(row, col) => self.start(ctx, Some((row, col)), None),
+            Action::AddOne(row, col) => self.start(ctx, Some((row, col))),
             Action::ResetLayout => {
                 if !self.sheet.pieces.is_empty() {
                     self.sheet.reset_layout();
@@ -536,7 +536,7 @@ impl eframe::App for App {
             self.act(&ctx, action);
         }
         if clicked {
-            self.start(&ctx, None, None);
+            self.start(&ctx, None);
         }
     }
 }

@@ -6,7 +6,7 @@ use eframe::egui;
 
 use super::App;
 use crate::io::decode::Scan;
-use crate::load::{self, Event, Target};
+use crate::load::{Event, Target};
 use crate::model::grid::MAX_SCANS;
 use crate::ui::cursor;
 use crate::ui::sidebar::Tone;
@@ -42,9 +42,8 @@ impl App {
         self.loader.pick_folder(ctx, Target::Many(room));
     }
 
-    /// Starts a load into `cell`, or into the free cells when `None`. `paths` are dropped files;
-    /// `None` opens the file dialog.
-    pub(super) fn start(&mut self, ctx: &egui::Context, cell: Option<(usize, usize)>, paths: Option<Vec<PathBuf>>) {
+    /// Opens the file dialog and loads into `cell`, or into the free cells when `None`.
+    pub(super) fn start(&mut self, ctx: &egui::Context, cell: Option<(usize, usize)>) {
         if !self.can_load() {
             return;
         }
@@ -56,31 +55,23 @@ impl App {
             return;
         }
         let target = cell.map_or(Target::Many(room), |(row, col)| Target::Cell(row, col));
-        match paths {
-            Some(paths) => self.loader.load(ctx, target, paths),
-            None => self.loader.pick(ctx, target),
-        }
+        self.loader.pick(ctx, target);
     }
 
     /// Files dropped on the window. One file on an empty grid cell goes into that cell, everything
     /// else fills the free cells (html 596 and 1067-1073).
     pub(super) fn dropped(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
-        // a dropped folder stands for the scans inside it
-        let given = paths.len();
-        let paths = load::expand(paths);
-        if paths.is_empty() && given > 0 {
-            self.say("No PNG or JPG files in the dropped folder.", Tone::Bad);
+        if !self.can_load() {
             return;
         }
-        let cell = cursor::position(ctx).and_then(|p| self.sidebar.cell_at(p));
-        if let Some((row, col)) = cell {
-            let scans: Vec<PathBuf> = paths.iter().filter(|p| load::is_scan(p)).cloned().collect();
-            if scans.len() == 1 && self.sheet.at_cell(row, col).is_none() {
-                self.start(ctx, Some((row, col)), Some(scans));
-                return;
-            }
+        let room = self.sheet.room();
+        if room == 0 {
+            self.say(format!("The sheet already holds {MAX_SCANS} scans. Remove some first."), Tone::Bad);
+            return;
         }
-        self.start(ctx, None, Some(paths));
+        // a dropped folder stands for the scans inside it: the worker lists it and picks cell or free cells
+        let cell = cursor::position(ctx).and_then(|p| self.sidebar.cell_at(p)).filter(|&(row, col)| self.sheet.at_cell(row, col).is_none());
+        self.loader.load_dropped(ctx, room, cell, paths);
     }
 
     pub(super) fn handle(&mut self, ctx: &egui::Context, event: Event) {

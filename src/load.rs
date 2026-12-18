@@ -29,6 +29,8 @@ pub enum Event {
 
 pub struct Loader {
     rx: Option<Receiver<Event>>,
+    /// The target of the load that is running: the line for a worker that died names it (R53).
+    target: Target,
 }
 
 /// Where the files of a load come from.
@@ -37,13 +39,14 @@ enum Origin {
     Dialog,
     /// The folder dialog: the scans directly inside the folder picked.
     Folder,
-    /// Files already known (dropped on the window).
-    Files(Vec<PathBuf>),
+    /// Files and folders dropped on the window, and the empty cell they were dropped on: one scan in all goes into
+    /// that cell, anything else fills the free cells. Folders are listed on the worker (R52).
+    Dropped(Vec<PathBuf>, Option<(usize, usize)>),
 }
 
 impl Loader {
     pub fn new() -> Self {
-        Self { rx: None }
+        Self { rx: None, target: Target::Many(0) }
     }
 
     pub fn busy(&self) -> bool {
@@ -60,9 +63,9 @@ impl Loader {
         self.spawn(ctx, target, Origin::Folder);
     }
 
-    /// Loads these files.
-    pub fn load(&mut self, ctx: &egui::Context, target: Target, paths: Vec<PathBuf>) {
-        self.spawn(ctx, target, Origin::Files(paths));
+    /// Loads what was dropped on the window: `room` free cells, `cell` the empty cell under the pointer, if any.
+    pub fn load_dropped(&mut self, ctx: &egui::Context, room: usize, cell: Option<(usize, usize)>, paths: Vec<PathBuf>) {
+        self.spawn(ctx, Target::Many(room), Origin::Dropped(paths, cell));
     }
 
     /// Events since the last call, oldest first.
@@ -72,15 +75,23 @@ impl Loader {
             return events;
         };
         let mut finished = false;
+        let mut done = false;
         loop {
             match rx.try_recv() {
                 Ok(event) => {
-                    finished |= matches!(event, Event::Done { .. });
+                    done |= matches!(event, Event::Done { .. });
+                    finished |= done;
                     events.push(event);
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     finished = true;
+                    // the worker ended without `Done` (a panic in a decoder): the scans that came are kept and
+                    // the user gets a line instead of a status that stays on `Loading...` (R53)
+                    if !done {
+                        let problems = vec!["Loading stopped: a file could not be read.".to_string()];
+                        events.push(Event::Done { target: self.target, skipped: 0, problems });
+                    }
                     break;
                 }
             }
@@ -97,10 +108,29 @@ impl Loader {
         }
         let (tx, rx) = channel();
         self.rx = Some(rx);
+        self.target = target;
         let ctx = ctx.clone();
         thread::spawn(move || {
+            let mut target = target;
             let paths = match from {
-                Origin::Files(paths) => paths,
+                Origin::Dropped(paths, cell) => {
+                    let given = paths.len();
+                    let mut found = expand(paths);
+                    if found.is_empty() && given > 0 {
+                        let problems = vec!["No PNG or JPG files in the dropped folder.".to_string()];
+                        let _ = tx.send(Event::Done { target, skipped: 0, problems });
+                        ctx.request_repaint();
+                        return;
+                    }
+                    // one scan on an empty cell goes into that cell (html 596 and 1067-1073)
+                    if let Some((row, col)) = cell {
+                        if found.iter().filter(|p| is_scan(p)).count() == 1 {
+                            found.retain(|p| is_scan(p));
+                            target = Target::Cell(row, col);
+                        }
+                    }
+                    found
+                }
                 Origin::Dialog => {
                     let dialog = rfd::FileDialog::new().add_filter("Scans", &["png", "jpg", "jpeg"]);
                     match target {
@@ -177,7 +207,7 @@ pub fn scans_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Dropped folders are replaced by the scans inside them (one level); files stay as they are.
-pub fn expand(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+fn expand(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     paths.into_iter().flat_map(|p| if p.is_dir() { scans_in(&p) } else { vec![p] }).collect()
 }
 
