@@ -204,6 +204,9 @@ fn report(p: &mut Piece, result: Result<Found, Fail>, thin: bool, send: &dyn Fn(
 }
 
 fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
+    if run.params.butt {
+        return Ok(());
+    }
     let anchors = near_anchors(&piece, others, run.params.reach());
     let name = label(&piece);
     let result = match run.edge_first(&piece, &anchors) {
@@ -247,7 +250,7 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     };
     let arranged = began.elapsed();
     // thin overlap (design D54): two pieces may have been added the wrong way round; no edge match ran in arrange
-    if align && run.params.thin {
+    if align && run.params.thin && !run.params.butt {
         if let Some(line) = run.order_pair(&mut done.pieces, done.rows, done.cols, grid.2) {
             send(Event::Failed(line));
         }
@@ -259,7 +262,8 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     }
     visible.sort_by_key(|p| (p.row, p.col));
     let aligning = Instant::now();
-    if visible.len() > 1 {
+    // side by side (design D55): the grid places, nothing is matched
+    if visible.len() > 1 && !run.params.butt {
         visible = all(run, visible, &done.matched, true, send)?;
     }
     crate::diag::note(format!("Time: Auto-Fix {:.2} s, align + seams {:.2} s", arranged.as_secs_f64(), aligning.elapsed().as_secs_f64()));
@@ -299,7 +303,7 @@ fn finishing(run: &Run, pieces: &mut [Piece]) -> Vec<String> {
 /// where the fast start and the global solve (html `opt.fast`, `opt.global`) may apply. Returns all
 /// the pieces as they lie at the end.
 fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], auto: bool, send: &dyn Fn(Event)) -> Result<Vec<Piece>, Cancelled> {
-    if pieces.is_empty() {
+    if pieces.is_empty() || run.params.butt {
         return Ok(pieces);
     }
     // 3 or more pieces: the per-piece polish is left to one joint solve (html `glob`)

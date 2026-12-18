@@ -138,6 +138,13 @@ impl Sidebar {
     pub fn show(&mut self, ui: &mut egui::Ui, sheet: &mut Sheet, look: &Look) -> Option<Action> {
         let mut action = None;
         // thin overlap mode: the Export card needs to know; the overlap field holds 0 to 5 % there (also at start-up)
+        // side by side mode sits on thin overlap mode, with no overlap at all (design D55)
+        if self.align.butt {
+            self.align.thin = true;
+            if sheet.overlap != 0.0 {
+                sheet.overlap = 0.0;
+            }
+        }
         self.export.thin = self.align.thin;
         if self.align.thin && sheet.overlap > THIN_MAX {
             sheet.overlap = THIN_START;
@@ -267,7 +274,7 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card, meta: &str, body: impl FnOnce(&
 fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Look, params: &mut Params, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
     mode_row(ui, params, sheet);
-    add_row(ui, sheet, params.thin, action);
+    add_row(ui, sheet, params.thin, params.butt, action);
     match map.show(ui, sheet, look.drag) {
         Some(Click::Piece(id)) => sheet.sel = Some(id),
         Some(Click::Empty(row, col)) => *action = Some(Action::AddOne(row, col)),
@@ -279,26 +286,34 @@ fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Lo
 /// The mode switch (design D54): `Overlap` (1 to 2 cm or more) or `Thin overlap` (a few millimetres at most).
 /// The overlap number means something else in each, so it changes to a fitting value with the mode.
 fn mode_row(ui: &mut egui::Ui, params: &mut Params, sheet: &mut Sheet) {
-    let row = piece::columns(ui, 2);
+    let row = piece::columns(ui, 3);
     let tip = "Pieces overlap by 1 to 2 cm or more (survey plans, documents). Auto-Fix finds the neighbours of each piece by its edges, in any order and any turn.";
     if piece::button(ui, row[0], None, "Overlap", !params.thin, tip) && params.thin {
         params.thin = false;
+        params.butt = false;
         if sheet.overlap <= THIN_MAX {
             sheet.overlap = 10.0;
         }
     }
     let tip = "Pieces overlap by a few millimetres at most (scans from the internet). Pieces go where the grid puts them, so add them in order; the aligner then matches the thin strip. Overlap % starts at 0 (the pieces touch); set it to about what the strip is when the pieces overlap.";
-    if piece::button(ui, row[1], None, "Thin overlap", params.thin, tip) && !params.thin {
+    if piece::button(ui, row[1], None, "Thin", params.thin && !params.butt, tip) && (!params.thin || params.butt) {
         params.thin = true;
+        params.butt = false;
         if sheet.overlap > THIN_MAX {
             sheet.overlap = THIN_START;
         }
+    }
+    let tip = "No overlap, nothing to match: each piece starts where the one before it stops, in the order added. Auto-Fix & Align only places the pieces on the grid. Move or turn a piece by hand where it needs it.";
+    if piece::button(ui, row[2], None, "Side by side", params.butt, tip) && !params.butt {
+        params.thin = true;
+        params.butt = true;
+        sheet.overlap = 0.0;
     }
 }
 
 /// "Add scans…" and the rough overlap field: two equal columns, bottoms level, 34 px controls. `thin`: the
 /// field is "Overlap %", 0 to 5 with one decimal.
-fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, thin: bool, action: &mut Option<Action>) {
+fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, thin: bool, butt: bool, action: &mut Option<Action>) {
     const CONTROL: f32 = 34.0;
     const LABEL: f32 = 15.0;
     const GAP: f32 = 8.0;
@@ -320,7 +335,10 @@ fn add_row(ui: &mut egui::Ui, sheet: &mut Sheet, thin: bool, action: &mut Option
         } else {
             egui::DragValue::new(&mut sheet.overlap).range(0.0..=60.0).fixed_decimals(0).speed(0.2)
         };
-        ui.put(field, drag);
+        // side by side: nothing overlaps, the field stays at 0
+        ui.add_enabled_ui(!butt, |ui| {
+            ui.put(field, drag);
+        });
     });
 }
 

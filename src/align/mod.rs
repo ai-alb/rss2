@@ -39,6 +39,9 @@ pub struct Params {
     /// Thin overlap mode (design D54): pieces overlap by a few millimetres at most. The matcher takes a
     /// narrow strip, searches a small window and starts from the grid.
     pub thin: bool,
+    /// Side by side mode (design D55), on top of `thin`: no matching at all, the pieces stay where the grid puts
+    /// them, touching. Only used together with `thin`.
+    pub butt: bool,
 }
 
 /// Thin overlap mode: the largest "Overlap %" and the value it starts with.
@@ -63,7 +66,7 @@ impl Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, straighten: true, reshape: true, fast_start: true, global: true, gpu: true, thin: false }
+        Self { rotate: true, max_tilt: 2.0, range: 0.2, auto_load: true, straighten: true, reshape: true, fast_start: true, global: true, gpu: true, thin: false, butt: false }
     }
 }
 

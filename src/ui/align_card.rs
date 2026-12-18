@@ -33,6 +33,9 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap
     }
     status(ui, sheet);
 
+    if params.butt {
+        return;
+    }
     more(ui, "align more", |ui| {
         let row = columns(ui, 2);
         let tip = "Align the selected piece to its neighbours. Drag it near the right spot first if it landed wrong.";

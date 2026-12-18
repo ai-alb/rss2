@@ -104,6 +104,9 @@ pub fn to_text(s: &Settings, p: &Params) -> String {
     if p.thin != dp.thin {
         push(&mut t, "thin", p.thin);
     }
+    if p.butt != dp.butt {
+        push(&mut t, "butt", p.butt);
+    }
     if !t.is_empty() {
         t.insert_str(0, "# Scan Stitcher settings. Only values that differ from the defaults are listed.\n");
     }
@@ -181,6 +184,7 @@ pub fn apply(text: &str, s: &mut Settings, p: &mut Params) {
             "global" => p.global = flag(&v).unwrap_or(p.global),
             "gpu" => p.gpu = flag(&v).unwrap_or(p.gpu),
             "thin" => p.thin = flag(&v).unwrap_or(p.thin),
+            "butt" => p.butt = flag(&v).unwrap_or(p.butt),
             _ => {}
         }
     }
