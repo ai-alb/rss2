@@ -34,6 +34,9 @@ pub struct Sheet {
     pub pieces: Vec<Piece>,
     /// Pixels of each piece, by piece id.
     pub images: HashMap<u32, Arc<Scan>>,
+    /// The scan of each piece as it was loaded, before any seam fit reshaped it (design D81). Shares the pixels.
+    /// Not part of undo and not cut when a piece is removed, so undo of a remove still finds its scan.
+    pub originals: HashMap<u32, Arc<Scan>>,
     pub rows: usize,
     pub cols: usize,
     /// Overlap in percent that the grid layout assumes between neighbours.
@@ -64,6 +67,7 @@ impl Sheet {
         Self {
             pieces: Vec::new(),
             images: HashMap::new(),
+            originals: HashMap::new(),
             rows: 1,
             cols: 2,
             overlap: 10.0,
@@ -314,7 +318,9 @@ impl Sheet {
         let gone = old.id;
         self.images.remove(&gone);
         self.pieces[at] = piece;
-        self.images.insert(id, Arc::new(scan));
+        let scan = Arc::new(scan);
+        self.originals.insert(id, Arc::clone(&scan));
+        self.images.insert(id, scan);
         self.sel = Some(id);
     }
 
@@ -330,7 +336,9 @@ impl Sheet {
             p.y = y;
             p.laid = (x, y);
         }
-        self.images.insert(id, Arc::new(scan));
+        let scan = Arc::new(scan);
+        self.originals.insert(id, Arc::clone(&scan));
+        self.images.insert(id, scan);
         self.sel = Some(id);
     }
 
@@ -444,6 +452,7 @@ impl Sheet {
     pub fn clear(&mut self) {
         self.pieces.clear();
         self.images.clear();
+        self.originals.clear();
         self.sel = None;
         self.turned = false;
         self.frame = Frame::default();
