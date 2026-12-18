@@ -178,9 +178,15 @@ fn placed(p: &Piece) -> Event {
 }
 
 /// Html `report`: moves the piece when there is a result and marks the doubtful ones. True when placed.
-fn report(p: &mut Piece, result: Result<Found, Fail>, send: &dyn Fn(Event)) -> Result<bool, Cancelled> {
+fn report(p: &mut Piece, result: Result<Found, Fail>, thin: bool, send: &dyn Fn(Event)) -> Result<bool, Cancelled> {
     match result {
         Ok(found) => {
+            if thin {
+                // diagnostic (user 2026-12-18): how the piece was placed and how far it moved from where it lay
+                let (dx, dy) = (found.x - p.x, found.y - p.y);
+                let how = if found.edge { "edge match" } else { "strip match" };
+                send(Event::Failed(format!("{}: placed by {how}, score {:.2}, moved {dx:.1}, {dy:.1} px, turn {:.1}\u{b0}.", label(p), found.score, p.rot)));
+            }
             (p.x, p.y, p.rot) = (found.x, found.y, found.rot);
             p.score = Some(found.score);
             p.warn = found.score < 0.6 || found.unsure;
@@ -200,9 +206,14 @@ fn report(p: &mut Piece, result: Result<Found, Fail>, send: &dyn Fn(Event)) -> R
 fn one(run: &mut Run, mut piece: Piece, others: &[Piece], send: &dyn Fn(Event)) -> Result<(), Cancelled> {
     let anchors = near_anchors(&piece, others, run.params.reach());
     let name = label(&piece);
-    let result = run.align(&piece, &anchors, &name, false);
-    let result = run.or_edge(result, &piece, &anchors);
-    if report(&mut piece, result, send)? && !anchors.is_empty() {
+    let result = match run.edge_first(&piece, &anchors) {
+        Some(found) => Ok(found),
+        None => {
+            let result = run.align(&piece, &anchors, &name, false);
+            run.or_edge(result, &piece, &anchors)
+        }
+    };
+    if report(&mut piece, result, run.params.thin, send)? && !anchors.is_empty() {
         // html 1755: pixel-exact seam fit of the placed piece against its neighbours
         let mut list = anchors;
         list.push(piece);
@@ -247,7 +258,7 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
     crate::diag::note(format!("Time: Auto-Fix {:.2} s, align + seams {:.2} s", arranged.as_secs_f64(), aligning.elapsed().as_secs_f64()));
     // html 4567: the upside-down check of the finished sheet
     let flipped = Instant::now();
-    let turned = visible.len() >= 4 && flip::upside_down(&visible, run.images) && flip::turn_around(&mut visible);
+    let turned = !run.params.thin && visible.len() >= 4 && flip::upside_down(&visible, run.images) && flip::turn_around(&mut visible);
     crate::diag::add(crate::diag::Slot::Flip, flipped.elapsed());
     let notes = finishing(run, &mut visible);
     if run.cancel.load(Ordering::Relaxed) {
@@ -261,7 +272,9 @@ fn auto(run: &mut Run, pieces: Vec<Piece>, targets: &[u32], grid: (usize, usize,
 /// first images are close enough to measure lines on.
 fn finishing(run: &Run, pieces: &mut [Piece]) -> Vec<String> {
     let mut notes = Vec::new();
-    if run.params.straighten {
+    // thin overlap mode: a tilt above 1 degree would stop the edge match on the next click, and a picture without
+    // rules gives a doubtful tilt; the pieces stay as they lie
+    if run.params.straighten && !run.params.thin {
         (run.say)("Straightening\u{2026}".to_string());
         match finish::upright(pieces, run.images) {
             Ok(Some(degrees)) => {
@@ -305,9 +318,14 @@ fn all(run: &mut Run, mut pieces: Vec<Piece>, matched: &[u32], auto: bool, send:
         let anchors = near_anchors(&piece, &done, run.params.reach());
         let name = label(&piece);
         let fast = auto && run.params.fast_start && matched.contains(&piece.id);
-        let result = if fast { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
-        let result = run.or_edge(result, &piece, &anchors);
-        if report(&mut piece, result, send)? {
+        let result = match run.edge_first(&piece, &anchors) {
+            Some(found) => Ok(found),
+            None => {
+                let result = if fast { run.align_fast(&piece, &anchors, &name) } else { run.align(&piece, &anchors, &name, false) };
+                run.or_edge(result, &piece, &anchors)
+            }
+        };
+        if report(&mut piece, result, run.params.thin, send)? {
             done.push(piece);
         } else {
             unplaced.push(piece);
@@ -349,7 +367,7 @@ fn refine(run: &mut Run, done: &mut [Piece], min: usize, send: &dyn Fn(Event)) -
         let name = format!("{} (refine)", label(&done[i]));
         match run.align(&done[i], &anchors, &name, true) {
             Ok(found) if found.score >= done[i].score.unwrap_or(0.0) - 0.02 => {
-                report(&mut done[i], Ok(found), send)?;
+                report(&mut done[i], Ok(found), run.params.thin, send)?;
             }
             Err(Fail::Cancelled) => return Err(Cancelled),
             _ => {}

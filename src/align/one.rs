@@ -47,6 +47,8 @@ pub struct Found {
     pub score: f64,
     /// A clearly different place scored almost as well: repeating content, check by hand.
     pub unsure: bool,
+    /// Found by the edge match (thin overlap mode), not by a strip.
+    pub edge: bool,
 }
 
 pub enum Fail {
@@ -269,6 +271,6 @@ impl Run<'_> {
         if best.score < 0.3 {
             return Err(Fail::Why(format!("no reliable match (score {:.2})", best.score)));
         }
-        Ok(Found { x: best.pose.x, y: best.pose.y, rot: best.pose.th.to_degrees(), score: best.score, unsure })
+        Ok(Found { x: best.pose.x, y: best.pose.y, rot: best.pose.th.to_degrees(), score: best.score, unsure, edge: false })
     }
 }

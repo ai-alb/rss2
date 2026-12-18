@@ -133,6 +133,9 @@ pub fn run(
         say(format!("Fixing {}\u{2026}", label(&pieces[owner[k]])));
         let theta = match solution.as_ref().and_then(|s| s.turns[k]) {
             Some(turn) => turn,
+            // thin overlap (design D54): scans from the internet lie upright and together; the ink guess turned a
+            // piece 180 degrees on the first click and back on the second, so each piece keeps its turn
+            None if thin => nodes[k].turn,
             None => {
                 // no match at all: the piece's own ink decides (html `afTheta`)
                 let (o, now) = (&nodes[k].orient, nodes[k].turn);

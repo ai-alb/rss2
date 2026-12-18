@@ -107,6 +107,15 @@ impl Run<'_> {
         }
     }
 
+    /// Thin overlap mode: the edges first. Pieces cut from one picture touch, and the strip match can take a
+    /// wrong place for them with a fair score. Only a clear edge result (0.6 or more) is taken here.
+    pub fn edge_first(&mut self, b: &Piece, anchors: &[Piece]) -> Option<Found> {
+        if !self.params.thin {
+            return None;
+        }
+        self.edge(b, anchors).ok().filter(|f| f.score >= 0.6)
+    }
+
     fn edge(&mut self, b: &Piece, anchors: &[Piece]) -> Result<Found, Fail> {
         let mut pick: Option<(&Piece, Pair)> = None;
         let mut reason = "no placed piece next to it".to_string();
@@ -177,6 +186,6 @@ impl Run<'_> {
             let y = if pair.side_a == Side::Bottom { a.y + (pair.ha + pair.hb) / 2.0 } else { a.y - (pair.ha + pair.hb) / 2.0 };
             (a.x - pair.wa / 2.0 + shift + pair.wb / 2.0, y)
         };
-        Ok(Found { x, y, rot: b.rot, score: sure, unsure: false })
+        Ok(Found { x, y, rot: b.rot, score: sure, unsure: false, edge: true })
     }
 }
