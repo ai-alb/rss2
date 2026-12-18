@@ -3,6 +3,7 @@
 pub mod crop;
 pub mod frame;
 pub mod grid;
+pub mod line;
 pub mod natsort;
 pub mod piece;
 pub mod regroup;
