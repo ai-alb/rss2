@@ -64,7 +64,7 @@ impl Settings {
 
     /// The settings the export, the size estimate and the final look work with. Side by side (design D56): the
     /// scans' pixels are copied as they are, so no levelling, no clean palette, no sharpness check, no blend (the
-    /// top piece wins). The Export card keeps what the user set for the Overlap mode.
+    /// top piece wins), full size, colour as they are. The Export card keeps what the user set for the Overlap mode.
     pub fn effective(&self) -> Settings {
         let mut s = self.clone();
         if s.butt {
@@ -72,6 +72,9 @@ impl Settings {
             s.clean = false;
             s.blur = false;
             s.seam = Seam::Top;
+            // same size, colour and format as the scans (design D57)
+            s.scale = 1.0;
+            s.gray = false;
         }
         s
     }

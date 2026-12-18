@@ -147,5 +147,5 @@ fn restore(greys: &mut HashMap<u32, Arc<Grey>>, id: u32, grey: &Option<Arc<Grey>
 /// The reshaped scan: new pixels, the thumbnail kept (html: invisible at 140 px), preview made again.
 pub fn settle(old: &Scan, data: Vec<u8>) -> Scan {
     let preview = crate::io::thumb::preview(old.w, old.h, old.channels, &data);
-    Scan { w: old.w, h: old.h, channels: old.channels, data, dpi: old.dpi, thumb: old.thumb.clone(), preview, notes: old.notes.clone(), folder: old.folder.clone() }
+    Scan { w: old.w, h: old.h, channels: old.channels, data, dpi: old.dpi, thumb: old.thumb.clone(), preview, notes: old.notes.clone(), folder: old.folder.clone(), source: None }
 }

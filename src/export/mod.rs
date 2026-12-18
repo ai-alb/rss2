@@ -6,6 +6,8 @@ pub mod compose;
 pub mod encode;
 pub mod estimate;
 pub mod job;
+pub mod join;
+pub mod join_run;
 pub mod level;
 pub mod pdf;
 pub mod pixels;

@@ -3,6 +3,7 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -16,6 +17,15 @@ use super::thumb::{self, Thumb};
 /// Largest decoded picture in bytes: a corrupt header must not eat all memory.
 const MAX_BYTES: usize = 4 << 30;
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The file a scan was read from, kept for the lossless join of Side by side (design D57).
+pub struct Source {
+    pub bytes: Arc<Vec<u8>>,
+    /// JPEG (else PNG).
+    pub jpeg: bool,
+    /// The file has no EXIF turn: its stored pixels are the scan's pixels.
+    pub upright: bool,
+}
 
 pub struct Scan {
     pub w: u32,
@@ -33,22 +43,26 @@ pub struct Scan {
     pub notes: Vec<String>,
     /// The folder the file came from, where the save dialog of the export opens.
     pub folder: Option<std::path::PathBuf>,
+    /// The file itself. `None` for a scan made by the app (a reshaped one).
+    pub source: Option<Source>,
 }
 
 /// Reads the file at `path`. The error is a message for the user.
 pub fn open(path: &Path) -> Result<Scan, String> {
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     let bytes = std::fs::read(path).map_err(|e| format!("Can't open \"{name}\". {e}"))?;
+    // the scan, JPEG or PNG, no EXIF turn
     let decoded = if bytes.starts_with(&PNG_MAGIC) {
-        decode_png(&bytes, &name)
+        decode_png(&bytes, &name).map(|scan| (scan, false, true))
     } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        decode_jpeg(&bytes, &name)
+        decode_jpeg(&bytes, &name).map(|(scan, upright)| (scan, true, upright))
     } else {
         Err("It is not a PNG or JPEG file.".to_string())
     };
     decoded
-        .map(|mut scan| {
+        .map(|(mut scan, jpeg, upright)| {
             scan.folder = path.parent().map(Path::to_path_buf);
+            scan.source = Some(Source { bytes: Arc::new(bytes), jpeg, upright });
             scan
         })
         .map_err(|why| format!("Can't open \"{name}\". {why}"))
@@ -87,7 +101,7 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let (data, channels) = to_8bit(buf, frame.color_type, frame.bit_depth, px)?;
     let thumb = thumb::make(frame.width, frame.height, channels, &data);
     let preview = thumb::preview(frame.width, frame.height, channels, &data);
-    Ok(Scan { w: frame.width, h: frame.height, channels, data, dpi, thumb, preview, notes, folder: None })
+    Ok(Scan { w: frame.width, h: frame.height, channels, data, dpi, thumb, preview, notes, folder: None, source: None })
 }
 
 /// 16 bit to 8 bit with rounding, alpha laid over white. Returns the pixels and their channel count.
@@ -133,7 +147,8 @@ fn to_8bit(mut buf: Vec<u8>, color: png::ColorType, depth: png::BitDepth, px: us
     Ok((buf, samples as u8))
 }
 
-fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
+/// The scan and whether the file has no EXIF turn.
+fn decode_jpeg(bytes: &[u8], name: &str) -> Result<(Scan, bool), String> {
     let options = DecoderOptions::default().set_max_width(65535).set_max_height(65535);
     // Headers first: the decoder picks its colour conversion from the output colour space when it reads
     // them, and a grey picture should stay 1 byte per pixel.
@@ -165,7 +180,7 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let (data, w, h) = orient::apply(data, usize::from(info.width), usize::from(info.height), channels, orientation);
     let thumb = thumb::make(w as u32, h as u32, channels as u8, &data);
     let preview = thumb::preview(w as u32, h as u32, channels as u8, &data);
-    Ok(Scan { w: w as u32, h: h as u32, channels: channels as u8, data, dpi, thumb, preview, notes, folder: None })
+    Ok((Scan { w: w as u32, h: h as u32, channels: channels as u8, data, dpi, thumb, preview, notes, folder: None, source: None }, orientation == 1))
 }
 
 /// Hypothesis, not proven: an sRGB profile names itself "sRGB" in its description.

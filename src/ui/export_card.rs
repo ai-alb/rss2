@@ -30,18 +30,20 @@ pub struct EstimateView {
 
 pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    let top = labelled(ui, &["Output size", "Colour"]);
-    choose(ui, top[0], "export-size", &mut s.scale, &SCALES);
-    choose(ui, top[1], "export-colour", &mut s.gray, &[(false, "Colour"), (true, "Grayscale (smaller)")]);
-    let format = labelled(ui, &["Format"]);
-    let formats = [(Format::Auto, "Auto: PNG, or JPEG if over max size"), (Format::Png, "PNG (lossless)"), (Format::Jpeg, "JPEG (lossy)")];
-    choose(ui, format[0], "export-format", &mut s.format, &formats);
+    if !s.butt {
+        let top = labelled(ui, &["Output size", "Colour"]);
+        choose(ui, top[0], "export-size", &mut s.scale, &SCALES);
+        choose(ui, top[1], "export-colour", &mut s.gray, &[(false, "Colour"), (true, "Grayscale (smaller)")]);
+        let format = labelled(ui, &["Format"]);
+        let formats = [(Format::Auto, "Auto: PNG, or JPEG if over max size"), (Format::Png, "PNG (lossless)"), (Format::Jpeg, "JPEG (lossy)")];
+        choose(ui, format[0], "export-format", &mut s.format, &formats);
+    }
     let name = labelled(ui, &["File name"]);
     text_field(ui, name[0], &mut s.name);
 
     if s.butt {
-        // side by side (design D56): the pixels go out as the scans have them
-        ui.label(RichText::new("Side by side: the scans are copied as they are. No levelling, no clean palette, no blending.").size(10.36).color(theme::MUTED));
+        // side by side (design D56, D57): the scans go out as they are, in the format they came in
+        ui.label(RichText::new("Side by side: JPEG in, JPEG out. PNG in, PNG out. The scans are joined as they are: no re-encode, no levelling, no clean palette, no blending.").size(10.36).color(theme::MUTED));
     }
     let tip = "Even out the paper tone between pieces so the white matches across seams.";
     if !s.butt {
@@ -59,7 +61,10 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
         super::check::checkbox(ui, &mut s.clean, "Clean scan noise (keeps colour, much smaller PNG)").on_hover_text(tip);
     }
 
-    estimate_block(ui, est, action);
+    // the join writes the scans' own data: its size is the sum of the files, nothing to estimate
+    if !s.butt {
+        estimate_block(ui, est, action);
+    }
 
     sidebar::more(ui, "export more", |ui| {
         if s.butt {
@@ -95,7 +100,7 @@ pub fn body(ui: &mut egui::Ui, s: &mut Settings, est: &EstimateView, action: &mu
             choose(ui, two[1], "export-boost", &mut s.clean_boost, &BOOSTS);
         }
         // PNG has no size limit (html `syncExportUI`)
-        if s.format != Format::Png {
+        if s.format != Format::Png && !s.butt {
             let max = labelled(ui, &["Max size (MB)"]);
             if let Some(v) = number(ui, max[0], s.max_mb, 0, 1.0) {
                 s.max_mb = v.clamp(1.0, 100_000.0);

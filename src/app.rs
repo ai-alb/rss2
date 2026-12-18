@@ -19,7 +19,7 @@ use crate::model::sheet::Sheet;
 use crate::ui::piece::PieceAction;
 use crate::ui::export_card::EstimateView;
 use crate::ui::sidebar::{Action, Status, Tone};
-use crate::ui::{confirm, cursor, help, sidebar, stage};
+use crate::ui::{cursor, help, sidebar, stage};
 use crate::view::canvas::Canvas;
 
 pub struct App {
@@ -38,8 +38,6 @@ pub struct App {
     pending: Vec<(String, Scan)>,
     /// The line under the Scans card.
     status: Status,
-    /// The "remove all scans?" question is open.
-    confirming: bool,
     /// The Help window.
     help: help::State,
     /// The keyboard shortcuts.
@@ -77,7 +75,6 @@ impl App {
             auto: None,
             pending: Vec::new(),
             status: Status { text: String::new(), tone: Tone::Plain },
-            confirming: false,
             help: help::State::default(),
             keys: KeyMap::from_text(&config::read("keys.txt").unwrap_or_default()),
             saver,
@@ -315,7 +312,12 @@ impl App {
                 if self.sheet.pieces.is_empty() {
                     self.say("There are no scans to remove.", Tone::Plain);
                 } else {
-                    self.confirming = true;
+                    // no question asked (user 2026-12-18)
+                    let count = self.sheet.pieces.len();
+                    self.sheet.clear();
+                    self.canvas.end_modes();
+                    self.sidebar.export.take_dpi(None);
+                    self.say(format!("Removed {count} scan(s)."), Tone::Ok);
                 }
             }
         }
@@ -377,20 +379,18 @@ impl eframe::App for App {
             }
         }
         let dropped: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        // nothing is loaded while the question is open
-        if !dropped.is_empty() && !self.confirming {
+        if !dropped.is_empty() {
             self.dropped(&ctx, dropped);
         }
         // the grid cell under dragged files lights up; a drag sends no events while it moves
-        let hovering = !self.confirming && ui.input(|i| !i.raw.hovered_files.is_empty());
+        let hovering = ui.input(|i| !i.raw.hovered_files.is_empty());
         let drag = hovering.then(|| cursor::position(&ctx)).flatten();
         if hovering {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
 
-        // Ctrl+Z, unless a number is being typed or the question is open
-        let undo_key = !self.confirming
-            && !capturing
+        // Ctrl+Z, unless a number is being typed
+        let undo_key = !capturing
             && !ctx.text_edit_focused()
             && ui.input_mut(|i| {
                 let m = i.modifiers;
@@ -400,8 +400,7 @@ impl eframe::App for App {
             self.undo();
         }
         // Ctrl+Y or Ctrl+Shift+Z (the redo key, or the undo key with Shift)
-        let redo_key = !self.confirming
-            && !capturing
+        let redo_key = !capturing
             && !ctx.text_edit_focused()
             && ui.input_mut(|i| {
                 i.consume_key(egui::Modifiers::COMMAND, self.keys.get(Act::Redo))
@@ -410,10 +409,9 @@ impl eframe::App for App {
         if redo_key {
             self.redo();
         }
-        // `?` opens or closes the Help window, unless a number is being typed or the question is open
+        // `?` opens or closes the Help window, unless a number is being typed
         let help = self.keys.get(Act::Help);
-        let help_key = !self.confirming
-            && !capturing
+        let help_key = !capturing
             && !ctx.text_edit_focused()
             && ui.input(|i| {
                 i.events.iter().any(|e| {
@@ -427,10 +425,9 @@ impl eframe::App for App {
             self.help.toggle();
         }
 
-        // the sidebar key shows or hides the sidebar, unless a number is being typed, a job runs or the question is open
+        // the sidebar key shows or hides the sidebar, unless a number is being typed, a job runs
         let side = self.keys.get(Act::Sidebar);
-        let side_key = !self.confirming
-            && !capturing
+        let side_key = !capturing
             && !ctx.text_edit_focused()
             && !(self.aligner.busy() || self.exporter.busy())
             && ui.input(|i| {
@@ -442,10 +439,9 @@ impl eframe::App for App {
         }
 
         // Delete removes the selected piece (same as its Remove button, one undo step), unless a number is being
-        // typed, a job runs, the question or Help is open, a canvas mode is on, or the key was given to an action
+        // typed, a job runs, Help is open, a canvas mode is on, or the key was given to an action
         let taken = crate::keys::ALL.iter().any(|&act| self.keys.get(act) == egui::Key::Delete);
         let delete_key = !taken
-            && !self.confirming
             && !capturing
             && !self.help.open
             && !ctx.text_edit_focused()
@@ -476,7 +472,7 @@ impl eframe::App for App {
             self.canvas.outlines = !self.was_butt;
         }
         let working = self.working();
-        let free = !self.confirming && working.is_none() && !capturing;
+        let free = working.is_none() && !capturing;
         let dropping = hovering && working.is_none() && !self.loader.busy();
         self.help.settings_changed = self.saver.changed();
         let (clicked, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export.effective(), dropping, &mut self.help, working.as_deref(), &mut self.keys, &mut self.side_hidden);
@@ -514,18 +510,6 @@ impl eframe::App for App {
         }
         if clicked {
             self.start(&ctx, None, None);
-        }
-        if self.confirming {
-            let count = self.sheet.pieces.len();
-            if let Some(yes) = confirm::remove_all(&ctx, count) {
-                self.confirming = false;
-                if yes {
-                    self.sheet.clear();
-                    self.canvas.end_modes();
-                    self.sidebar.export.take_dpi(None);
-                    self.say(format!("Removed {count} scan(s)."), Tone::Ok);
-                }
-            }
         }
     }
 }

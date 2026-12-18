@@ -18,8 +18,12 @@ pub fn body(ui: &mut egui::Ui, params: &mut Params, sheet: &Sheet, keys: &KeyMap
     ui.spacing_mut().item_spacing.y = 8.0;
     // always in view: the one action, the undo net and the result (design D49)
     let row = columns(ui, 1);
-    let tip = "Rotate every piece upright, align all pieces, then straighten the result.";
-    if tint_button(ui, row[0], glyph::Glyph::Zap, "Auto-Fix All & Align", tip) {
+    let (label, tip) = if params.butt {
+        ("Reorder", "Put the scans side by side or one above the other, left to right in page order. Nothing is moved or changed in them.")
+    } else {
+        ("Auto-Fix All & Align", "Rotate every piece upright, align all pieces, then straighten the result.")
+    };
+    if tint_button(ui, row[0], glyph::Glyph::Zap, label, tip) {
         *action = Some(Action::AutoAll);
     }
     let row = columns(ui, 2);

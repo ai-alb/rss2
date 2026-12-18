@@ -1,7 +1,6 @@
 pub mod align_card;
 pub mod busy;
 pub mod check;
-pub mod confirm;
 pub mod cursor;
 pub mod export_card;
 pub mod glyph;

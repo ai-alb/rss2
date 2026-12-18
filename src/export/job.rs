@@ -15,6 +15,7 @@ use super::clean;
 use super::compose::{self, Scene, Stop};
 use super::encode::{self, Picture};
 use super::estimate::Sizes;
+use super::join_run;
 use super::pdf;
 use super::plan::{self, Format, Plan, Seam, Settings};
 use crate::io::decode::Scan;
@@ -138,6 +139,21 @@ fn export(
     estimate: Option<Sizes>,
 ) -> Result<(String, bool), Stop> {
     let say = |text: String| send(Event::Working(text));
+    // Side by side (design D57): JPEG scans are joined as they are, PNG scans go out as PNG, pixel for pixel
+    let joined = if s.butt { join_run::run(pieces, &say)? } else { None };
+    if let Some(j) = joined {
+        let notes = Notes { msg: j.text, bad: false, blur: String::new(), estimate: None, first_quality: false, timing: None };
+        // the size of the joined picture, not the sheet's rounded box
+        let plan = Plan { w: j.w, h: j.h, ..*plan };
+        return finish(&say, cancel, &plan, s, folder, as_pdf, j.data, "jpg", notes);
+    }
+    let forced;
+    let s = if s.butt && s.format != Format::Png {
+        forced = Settings { format: Format::Png, ..s.clone() };
+        &forced
+    } else {
+        s
+    };
     let started = Instant::now();
     let (rgb, blur_text) = {
         let mut layers = compose::layers(pieces, plan, s.level.then_some(s.level_pct), cancel, &say)?;
@@ -221,6 +237,26 @@ fn export(
     if cancel.load(Ordering::Relaxed) {
         return Err(Stop::Cancelled);
     }
+    let notes = Notes { msg, bad, blur: blur_text, estimate, first_quality, timing: Some((rendered, encoded)) };
+    finish(&say, cancel, plan, s, folder, as_pdf, data, ext, notes)
+}
+
+/// What the export tells the user besides the file.
+struct Notes {
+    msg: String,
+    bad: bool,
+    blur: String,
+    estimate: Option<Sizes>,
+    first_quality: bool,
+    /// Seconds to render and to encode (not for the lossless join).
+    timing: Option<(f64, f64)>,
+}
+
+/// From the encoded bytes to the saved file: PDF wrap, save dialog, write, the status line.
+fn finish(say: &dyn Fn(String), cancel: &AtomicBool, plan: &Plan, s: &Settings, folder: Option<&Path>, as_pdf: bool, data: Vec<u8>, ext: &str, notes: Notes) -> Result<(String, bool), Stop> {
+    let Notes { msg, bad, blur: blur_text, estimate, first_quality, timing } = notes;
+    // the resolution written into the file is the field times the output size (html 2163)
+    let dpi = s.dpi * plan.sc;
     // PDF: the encoded bytes go in as they are (html 2185)
     let embedded = data.len();
     let (data, out_ext) = if as_pdf {
@@ -268,6 +304,8 @@ fn export(
             text.push_str(&format!(" Estimate was {} MB ({} to {}), the file is {} MB.", mb(r.mid()), mb(r.low), mb(r.high), mb(embedded)));
         }
     }
-    text.push_str(&format!(" Rendered in {rendered:.1} s, encoded in {encoded:.1} s."));
+    if let Some((rendered, encoded)) = timing {
+        text.push_str(&format!(" Rendered in {rendered:.1} s, encoded in {encoded:.1} s."));
+    }
     Ok((text, bad))
 }
