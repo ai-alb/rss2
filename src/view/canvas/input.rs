@@ -96,10 +96,14 @@ impl Canvas {
                             *moved = true;
                         }
                         let s = self.view.s;
-                        if let Some(p) = sheet.piece_mut(*id) {
-                            p.x += dx / s;
-                            p.y += dy / s;
-                            p.warn = false;
+                        // side by side (design D68): the other half of a continuation pair goes with it
+                        let mate = if butt { crate::model::unit::partner(&sheet.pieces, *id).map(|at| sheet.pieces[at].id) } else { None };
+                        for moved_id in std::iter::once(*id).chain(mate) {
+                            if let Some(p) = sheet.piece_mut(moved_id) {
+                                p.x += dx / s;
+                                p.y += dy / s;
+                                p.warn = false;
+                            }
                         }
                     }
                 }

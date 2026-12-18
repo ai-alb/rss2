@@ -6,6 +6,7 @@ use eframe::egui_wgpu;
 use super::{Canvas, Mode};
 use crate::model::piece::Piece;
 use crate::model::sheet::Sheet;
+use crate::model::unit;
 use crate::ui::theme;
 use crate::view::crop;
 use crate::view::frame_edit;
@@ -104,6 +105,9 @@ impl Canvas {
         if let Some(p) = cropped {
             crop::overlay(&painter, p, &at);
         }
+        if sheet.butt && !self.framing && !self.turning {
+            pair_frames(&painter, sheet, &at);
+        }
         if self.outlines && !self.framing && !self.turning {
             outlines(&painter, stage, sheet, at);
         }
@@ -120,6 +124,23 @@ fn shown_corners(p: &Piece, whole: bool) -> [(f64, f64); 4] {
         p.image_corners()
     } else {
         p.corners()
+    }
+}
+
+/// Side by side (design D68): a frame round the two halves of each continuation pair, shown with or without outlines.
+fn pair_frames(painter: &egui::Painter, sheet: &Sheet, at: &impl Fn(f64, f64) -> Pos2) {
+    let teal = Color32::from_rgba_unmultiplied(45, 212, 191, 230);
+    for (a, b) in unit::pairs(&sheet.pieces) {
+        let (a, b) = (&sheet.pieces[a], &sheet.pieces[b]);
+        if !a.visible || !b.visible {
+            continue;
+        }
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for (x, y) in a.corners().into_iter().chain(b.corners()) {
+            (min_x, min_y, max_x, max_y) = (min_x.min(x), min_y.min(y), max_x.max(x), max_y.max(y));
+        }
+        let corners = [(min_x, min_y), (max_x, min_y), (max_x, max_y), (min_x, max_y)];
+        painter.add(Shape::closed_line(corners.iter().map(|&(x, y)| at(x, y)).collect(), Stroke::new(3.0, teal)));
     }
 }
 

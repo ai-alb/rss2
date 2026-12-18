@@ -8,8 +8,8 @@ use super::crop::Side;
 use super::frame::Frame;
 use super::grid::{self, MAX_SCANS};
 use super::piece::{Bounds, Crop, Piece};
-use super::snap;
 use super::undo::History;
+use super::unit;
 use crate::io::decode::Scan;
 
 /// Edits of the same kind to the same piece this close together share one undo step (html `pushUndoOnce`).
@@ -103,6 +103,7 @@ impl Sheet {
         (self.pieces[at].row, self.pieces[at].col) = (row, col);
         // a cell past the grid (design D62) makes the grid bigger; an empty row or column closes up (design D63)
         (self.rows, self.cols) = grid::compact(&mut self.pieces);
+        unit::heal(&mut self.pieces);
     }
 
     /// Side by side (design D62): the piece is forced into a cell and the others rearrange. All scans on one row
@@ -138,6 +139,7 @@ impl Sheet {
             }
         }
         (self.rows, self.cols) = grid::compact(&mut self.pieces);
+        unit::heal(&mut self.pieces);
         self.place_all();
     }
 
@@ -212,15 +214,16 @@ impl Sheet {
             self.pieces[i].col = k;
         }
         (self.rows, self.cols) = grid::compact(&mut self.pieces);
+        unit::heal(&mut self.pieces);
         self.place_all();
     }
 
     /// Side by side (design D61, D63): after a drag the piece takes the place nearest to where it lies (`snap.rs`):
     /// a cell, where a piece already there takes its old cell, or a new row or column beside the other scans. Empty
     /// rows and columns close up, and every visible piece goes to its cell, so the scans touch. No undo step of its
-    /// own: the drag took one.
+    /// own: the drag took one. A pair of continuing scans (design D68) is dropped as one unit.
     pub fn snap_to_cell(&mut self, id: u32) {
-        (self.rows, self.cols) = snap::drop_piece(&mut self.pieces, id, self.overlap);
+        (self.rows, self.cols) = unit::drop_unit(&mut self.pieces, id, self.overlap);
         self.place_all();
     }
 
@@ -310,6 +313,7 @@ impl Sheet {
         self.images.remove(&id);
         self.sel = self.pieces.first().map(|p| p.id);
         (self.rows, self.cols) = grid::compact(&mut self.pieces);
+        unit::heal(&mut self.pieces);
     }
 
     /// The box round the visible pieces.

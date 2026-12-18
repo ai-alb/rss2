@@ -52,6 +52,8 @@ pub struct Piece {
     pub warn: bool,
     /// Position the grid layout gave the piece, to tell untouched pieces from hand-placed ones.
     pub laid: (f64, f64),
+    /// Side by side (design D68): the two halves of a continuation pair share this number (set by Reorder).
+    pub group: Option<u32>,
 }
 
 impl Piece {
@@ -71,6 +73,7 @@ impl Piece {
             score: None,
             warn: false,
             laid: (0.0, 0.0),
+            group: None,
         }
     }
 
@@ -111,6 +114,7 @@ impl Piece {
         self.rot = old.rot;
         self.visible = old.visible;
         self.laid = old.laid;
+        self.group = old.group;
         // the old crop stays only if at least `MIN_LEFT` px are left of the new image
         let c = old.crop;
         let fits = u64::from(c.l) + u64::from(c.r) + u64::from(MIN_LEFT) <= u64::from(self.w)

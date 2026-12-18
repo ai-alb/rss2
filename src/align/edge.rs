@@ -99,6 +99,10 @@ impl Run<'_> {
     /// side by side, left half first. Turns kept, nothing slides. `None`: no pair found (the caller tries the order
     /// of all scans). Returns the message line.
     fn order_groups(&mut self, pieces: &mut [Piece], seen: &[usize], rows: &mut usize, cols: &mut usize, overlap: f64) -> Option<String> {
+        // groups of an earlier Reorder are forgotten (design D68)
+        for p in pieces.iter_mut() {
+            p.group = None;
+        }
         let n = seen.len();
         if n > MAX_GROUP {
             return None;
@@ -118,6 +122,12 @@ impl Run<'_> {
         let found = group::pairs(&join, MIN_SURE, ORDER_MARGIN);
         if found.is_empty() {
             return None;
+        }
+        // the two halves of a pair move as one image (design D68)
+        for &(a, b) in &found {
+            let group = pieces[owner[a]].id;
+            pieces[owner[a]].group = Some(group);
+            pieces[owner[b]].group = Some(group);
         }
         let names: Vec<String> = owner.iter().map(|&i| label_of(&pieces[i])).collect();
         let rank: Vec<usize> = (0..n).collect();
@@ -139,7 +149,7 @@ impl Run<'_> {
         let list = found.iter().map(|&(a, b)| format!("{} + {}", names[a], names[b])).collect::<Vec<_>>().join(", ");
         let lines = units.len().div_ceil(k);
         Some(format!(
-            "Order: {} continuation pair{} found (left + right: {list}), {} unit{} in {lines} row{} of up to {k}: reordered.",
+            "Order: {} continuation pair{} found (left + right: {list}), {} unit{} in {lines} row{} of up to {k}: reordered. A pair moves as one image.",
             found.len(),
             if found.len() == 1 { "" } else { "s" },
             units.len(),
