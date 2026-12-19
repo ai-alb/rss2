@@ -99,7 +99,9 @@ pub fn stage(
             }
         }
         if now.n < 6 {
-            continue; // html: console warning only ("too little detail in the overlap")
+            // html: console warning only; here the status line says it too
+            say(format!("R{}C{}: too little detail in the overlap, left as it is.", b.row + 1, b.col + 1));
+            continue;
         }
         reach = reach_of(&now);
         // position, and a turn only where the seam can vouch for it

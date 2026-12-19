@@ -110,9 +110,10 @@ impl Run<'_> {
         };
         let (a, b) = (pieces[first].clone(), pieces[second].clone());
         let side = if horizontal { Side::Right } else { Side::Bottom };
-        let keep = self.join_cost(&a, &b, side)?;
-        let swap = self.join_cost(&a, &b, side.opposite())?;
         let name = format!("{} / {}", label_of(&a), label_of(&b));
+        let (Some(keep), Some(swap)) = (self.join_cost(&a, &b, side), self.join_cost(&a, &b, side.opposite())) else {
+            return Some(format!("Order {name}: the edges can not be compared (a scan is tilted, small or blank): kept.{note}"));
+        };
         let line = format!(
             "Order {name}: grid order cost {:.1} sure {:.2}, other order cost {:.1} sure {:.2}",
             keep.0, keep.1, swap.0, swap.1

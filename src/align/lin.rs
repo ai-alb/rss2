@@ -12,7 +12,7 @@ pub fn solve_lin(h: &mut [f64], b: &mut [f64], n: usize) -> bool {
                 pivot = r;
             }
         }
-        if best < 1e-12 {
+        if !(best >= 1e-12) {
             return false;
         }
         if pivot != c {

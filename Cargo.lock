@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "rsst"
-version = "0.64.0"
+version = "1.24.0"
 dependencies = [
  "eframe",
  "libjpeg-turbo-rs",

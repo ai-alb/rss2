@@ -193,7 +193,10 @@ pub(super) fn render(say: &dyn Fn(String), cancel: &AtomicBool, pieces: &[(Piece
     };
     let rendered = started.elapsed().as_secs_f64();
     let pic = if s.gray {
-        Picture { w: plan.w, h: plan.h, gray: true, data: compose::to_gray(&rgb)? }
+        let gray = compose::to_gray(&rgb)?;
+        // the colour copy goes now, not after the encode
+        drop(rgb);
+        Picture { w: plan.w, h: plan.h, gray: true, data: gray }
     } else {
         Picture { w: plan.w, h: plan.h, gray: false, data: rgb }
     };
@@ -226,9 +229,15 @@ pub(super) fn render(say: &dyn Fn(String), cancel: &AtomicBool, pieces: &[(Piece
             }
             None => encode::png(&pic, dpi, Some(&watch))?,
         };
-        if s.format == Format::Png || png.len() <= max {
+        // a JPEG side is limited to 65535 px: Auto keeps the PNG then, with the limit line
+        let jpeg_ok = pic.w <= 65535 && pic.h <= 65535;
+        if s.format == Format::Png || png.len() <= max || !jpeg_ok {
             if png.len() > max {
-                msg = format!("Over your {} MB limit: use Auto, Grayscale or a smaller output size.", mb(max));
+                msg = if jpeg_ok || s.format == Format::Png {
+                    format!("Over your {} MB limit: use Auto, Grayscale or a smaller output size.", mb(max))
+                } else {
+                    format!("Over your {} MB limit: a JPEG can not be this large, so the PNG was kept. Use a smaller output size.", mb(max))
+                };
                 bad = true;
             }
             chosen = Some((png, "png"));

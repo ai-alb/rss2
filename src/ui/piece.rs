@@ -116,14 +116,14 @@ pub fn body(ui: &mut egui::Ui, sheet: &mut Sheet, id: u32, cropping: bool, butt:
                     ui.disable();
                 }
                 if let Some(v) = number(ui, fields[0], x, 2, 1.0) {
-                    edit(sheet, id, "px", |p| p.x = v);
+                    edit(sheet, id, "px", |p| p.x = v.clamp(-1e6, 1e6));
                 }
                 if let Some(v) = number(ui, fields[1], y, 2, 1.0) {
-                    edit(sheet, id, "py", |p| p.y = v);
+                    edit(sheet, id, "py", |p| p.y = v.clamp(-1e6, 1e6));
                 }
             });
             if let Some(v) = number(ui, fields[2], rot, 3, 0.05) {
-                edit(sheet, id, "pr", |p| p.rot = v);
+                edit(sheet, id, "pr", |p| p.rot = v.clamp(-3600.0, 3600.0));
             }
 
             let turns = columns(ui, 4);

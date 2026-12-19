@@ -159,7 +159,8 @@ fn pair_pass(pr: &mut Pair, ctx: &Ctx, update: bool, need_cost: bool) -> Option<
             continue;
         }
         let (px, py) = ((qu + ga.hw) * ga.fx - 0.5, (qv + ga.hh) * ga.fy - 0.5);
-        if px < 2.0 || py < 2.0 || px > gw as f64 - 3.0 || py > gh as f64 - 3.0 {
+        // written so that NaN fails the test and skips the sample
+        if !(px >= 2.0 && py >= 2.0 && px <= gw as f64 - 3.0 && py <= gh as f64 - 3.0) {
             continue;
         }
         // value and central-difference gradient (+-1 px) from one shared 4 x 4 neighbourhood

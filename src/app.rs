@@ -507,7 +507,8 @@ impl eframe::App for App {
             }
         }
         let working = self.working();
-        let free = working.is_none() && !capturing;
+        // not while Help is open: the click that closes it, the wheel and the keys must not reach the canvas behind it
+        let free = working.is_none() && !capturing && !self.help.open;
         let dropping = hovering && working.is_none() && !self.loader.busy();
         self.help.settings_changed = self.saver.changed();
         let (card, stop) = stage::show(ui, &mut self.canvas, &mut self.sheet, free, &self.sidebar.export.effective(), dropping, &mut self.help, working.as_deref(), &mut self.keys, &mut self.side_hidden);

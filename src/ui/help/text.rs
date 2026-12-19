@@ -44,7 +44,7 @@ pub fn keyboard(map: &KeyMap) -> Vec<Row> {
     let arrows = [Act::Left, Act::Up, Act::Down, Act::Right];
     let default_arrows = arrows.iter().all(|a| map.get(*a) == a.default_key());
     let nudge = if default_arrows { vec![key("Arrow keys")] } else { arrows.iter().map(|a| act(map, *a)).collect() };
-    vec![
+    let mut rows = vec![
         row(nudge, "nudge 1 px (Shift 10, Alt 0.2)"),
         row(vec![act(map, Act::TurnLeft), act(map, Act::TurnRight)], "rotate 0.1\u{b0} (Shift 1\u{b0})"),
         row(vec![act(map, Act::FineLeft), act(map, Act::FineRight)], "fine rotate 0.01\u{b0}"),
@@ -56,10 +56,14 @@ pub fn keyboard(map: &KeyMap) -> Vec<Row> {
         row(vec![ctrl(map, Act::Undo)], "undo"),
         row(vec![ctrl(map, Act::Redo)], &format!("redo (also Ctrl+Shift+{})", keys::label(map.get(Act::Undo)))),
         row(vec![act(map, Act::Help)], "open / close Help"),
-        row(vec![key("Delete")], "remove the selected piece"),
-        row(vec![key("Enter")], "finish a whole-image crop or turn"),
-        row(vec![key("Esc")], "leave a mode \u{b7} cancel a job \u{b7} close Help"),
-    ]
+    ];
+    // the fixed Delete key is off while an action in `keys.txt` uses it (`app.rs`)
+    if !keys::ALL.iter().any(|&a| map.get(a) == eframe::egui::Key::Delete) {
+        rows.push(row(vec![key("Delete")], "remove the selected piece"));
+    }
+    rows.push(row(vec![key("Enter")], "finish a whole-image crop or turn"));
+    rows.push(row(vec![key("Esc")], "leave a mode \u{b7} cancel a job \u{b7} close Help"));
+    rows
 }
 
 /// Under the keyboard rows.
