@@ -4,6 +4,10 @@
 //! Each piece has a preview texture (2048 px on the long side at most, with mip levels) from the start.
 //! A full size texture is made only when the zoom needs more than the preview shows, and dropped
 //! again, least recently used first, when more than `FULL_CAP` bytes would be held.
+//! A scan too big for one texture is drawn as tiles instead (`tiles.rs`, `tile_plan.rs`).
+
+mod tile_plan;
+mod tiles;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -79,8 +83,17 @@ struct Slot {
     src: Weak<Scan>,
     preview: Tex,
     full: Option<Tex>,
+    /// Tiles of a scan too big for one texture, by grid cell.
+    tiles: HashMap<(u32, u32), tiles::Held>,
     /// Frame number of the last use.
     used: u64,
+}
+
+impl Slot {
+    /// Bytes of the full size texture and the tiles.
+    fn held(&self) -> u64 {
+        self.full.as_ref().map_or(0, |t| t.bytes) + self.tiles.values().map(tiles::Held::bytes).sum::<u64>()
+    }
 }
 
 pub struct Gpu {
@@ -95,6 +108,9 @@ pub struct Gpu {
     full_bytes: u64,
     frame: u64,
     max_dim: u32,
+    /// Tile quads of this frame's draws, by draw (empty: not drawn as tiles).
+    placed: Vec<Vec<tiles::Placed>>,
+    ctx: eframe::egui::Context,
 }
 
 /// Puts the pipelines into egui's callback resources. False when the window has no wgpu.
@@ -102,13 +118,13 @@ pub fn install(cc: &eframe::CreationContext<'_>) -> bool {
     let Some(state) = cc.wgpu_render_state.as_ref() else {
         return false;
     };
-    let gpu = Gpu::new(&state.device, state.target_format);
+    let gpu = Gpu::new(&state.device, state.target_format, cc.egui_ctx.clone());
     state.renderer.write().callback_resources.insert(gpu);
     true
 }
 
 impl Gpu {
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, ctx: eframe::egui::Context) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("pieces"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -199,6 +215,8 @@ impl Gpu {
             full_bytes: 0,
             frame: 0,
             max_dim: device.limits().max_texture_dimension_2d,
+            placed: Vec::new(),
+            ctx,
         }
     }
 
@@ -209,7 +227,7 @@ impl Gpu {
         self.slots.retain(|id, slot| {
             let keep = frame.alive.contains(id);
             if !keep {
-                *full_bytes -= slot.full.as_ref().map_or(0, |t| t.bytes);
+                *full_bytes -= slot.held();
             }
             keep
         });
@@ -217,20 +235,22 @@ impl Gpu {
         for d in &frame.draws {
             if self.slots.get(&d.id).is_some_and(|s| !std::ptr::eq(s.src.as_ptr(), Arc::as_ptr(&d.scan))) {
                 if let Some(old) = self.slots.remove(&d.id) {
-                    self.full_bytes -= old.full.as_ref().map_or(0, |t| t.bytes);
+                    self.full_bytes -= old.held();
                 }
             }
             if !self.slots.contains_key(&d.id) {
                 let preview = self.make_preview(device, queue, &d.scan.preview);
-                self.slots.insert(d.id, Slot { src: Arc::downgrade(&d.scan), preview, full: None, used: self.frame });
+                self.slots.insert(d.id, Slot { src: Arc::downgrade(&d.scan), preview, full: None, tiles: HashMap::new(), used: self.frame });
             }
             if let Some(slot) = self.slots.get_mut(&d.id) {
                 slot.used = self.frame;
             }
         }
-        for d in frame.draws.iter().filter(|d| d.want_full) {
+        let plain: Vec<&Draw> = frame.draws.iter().filter(|d| d.want_full && !self.tiled(&d.scan)).collect();
+        for d in plain {
             self.make_full(device, queue, d);
         }
+        self.make_tiles(device, queue, frame);
         self.write_vertices(device, queue, &frame.draws);
     }
 
@@ -255,14 +275,10 @@ impl Gpu {
             return;
         }
         let bytes = texture_bytes(scan.w, scan.h);
-        // make room: drop the full textures used longest ago, never one that is drawn now
+        // make room: drop the textures used longest ago, never one that is drawn now
         while self.full_bytes + bytes > FULL_CAP {
-            let oldest = self.slots.iter().filter(|(_, s)| s.full.is_some() && s.used < self.frame).min_by_key(|(_, s)| s.used).map(|(id, _)| *id);
-            let Some(id) = oldest else {
+            if !self.evict() {
                 return;
-            };
-            if let Some(t) = self.slots.get_mut(&id).and_then(|s| s.full.take()) {
-                self.full_bytes -= t.bytes;
             }
         }
         let texture = upload_full(device, queue, scan);
@@ -301,6 +317,7 @@ impl Gpu {
                 }
             }
         }
+        tiles::push_vertices(&self.placed, &mut bytes);
         let need = bytes.len() as u64;
         if need > self.verts_cap {
             self.verts_cap = need.next_power_of_two();
@@ -315,10 +332,17 @@ impl Gpu {
         }
         pass.set_pipeline(if frame.multiply { &self.multiply } else { &self.normal });
         pass.set_vertex_buffer(0, self.verts.slice(..));
+        // the tile quads follow the one quad of each draw in the vertex buffer
+        let mut next = (frame.draws.len() * 6) as u32;
         for (i, d) in frame.draws.iter().enumerate() {
             let Some(slot) = self.slots.get(&d.id) else {
                 continue;
             };
+            let quads = self.placed.get(i).map_or(&[][..], |q| q.as_slice());
+            if !quads.is_empty() {
+                next = self.paint_tiles(pass, d, quads, next);
+                continue;
+            }
             let tex = match &slot.full {
                 Some(full) if d.want_full => full,
                 _ => &slot.preview,
