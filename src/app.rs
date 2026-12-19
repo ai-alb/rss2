@@ -48,6 +48,8 @@ pub struct App {
     side_hidden: bool,
     /// Side by side was on at the last frame (design D58): the outlines follow the mode when it changes.
     was_butt: bool,
+    /// A running Straighten (review R72): the answer of its worker thread, and the pose of every piece when it started.
+    straight: Option<(std::sync::mpsc::Receiver<Result<Option<f64>, &'static str>>, Vec<(u32, f64, f64, f64, bool)>)>,
 }
 
 mod align;
@@ -80,6 +82,7 @@ impl App {
             saver,
             side_hidden: false,
             was_butt: false,
+            straight: None,
         }
     }
 
@@ -308,7 +311,7 @@ impl App {
                 }
             }
             Action::TurnAll(degrees) => self.turn_all(degrees),
-            Action::Straighten => self.straighten(),
+            Action::Straighten => self.straighten(ctx),
             Action::Borders(way) => self.sheet.step_borders(way),
             Action::FrameMode => self.canvas.set_framing(!self.canvas.framing),
             Action::TurnMode => self.canvas.set_turning(!self.canvas.turning),
@@ -349,6 +352,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.poll_straighten(&ctx);
         for event in self.loader.poll() {
             self.handle(&ctx, event);
         }

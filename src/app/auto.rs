@@ -101,16 +101,56 @@ impl App {
         self.say(format!("Image turned {size}\u{b0} {way}."), Tone::Ok);
     }
 
-    /// "Straighten": turns the whole image upright by its own lines (design D22).
-    pub(super) fn straighten(&mut self) {
+    /// The pose of every piece: a Straighten result is only used while this has not changed.
+    fn pose_signature(&self) -> Vec<(u32, f64, f64, f64, bool)> {
+        self.sheet.pieces.iter().map(|p| (p.id, p.x, p.y, p.rot, p.visible)).collect()
+    }
+
+    /// "Straighten": turns the whole image upright by its own lines (design D22). The lines are looked for on a worker
+    /// thread (review R72), `poll_straighten` takes the answer.
+    pub(super) fn straighten(&mut self, ctx: &egui::Context) {
         if self.loader.busy() {
             self.say("Still loading the previous scans...", Tone::Plain);
             return;
         }
-        if self.aligner.busy() || self.canvas.dragging() {
+        if self.aligner.busy() || self.canvas.dragging() || self.straight.is_some() {
             return;
         }
-        match finish::upright(&self.sheet.pieces, &self.sheet.images) {
+        let pieces = self.sheet.pieces.clone();
+        let images = self.sheet.images.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(finish::upright(&pieces, &images));
+        });
+        self.straight = Some((rx, self.pose_signature()));
+        self.say("Straightening\u{2026}", Tone::Plain);
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    }
+
+    /// The answer of a running Straighten, once it is there.
+    pub(super) fn poll_straighten(&mut self, ctx: &egui::Context) {
+        let Some((rx, before)) = &self.straight else {
+            return;
+        };
+        let answer = match rx.try_recv() {
+            Ok(result) => Some(result),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        let unchanged = *before == self.pose_signature();
+        self.straight = None;
+        let Some(result) = answer else {
+            self.say("Not straightened: the search stopped.", Tone::Bad);
+            return;
+        };
+        if !unchanged {
+            self.say("The layout changed while straightening: nothing turned. Click Straighten again.", Tone::Plain);
+            return;
+        }
+        match result {
             Ok(Some(degrees)) => {
                 self.sheet.remember("straighten");
                 finish::turn(&mut self.sheet.pieces, degrees);
