@@ -181,34 +181,43 @@ fn apply_grid(d: &mut [u8], w: usize, h: usize, grid: &Grid) {
     });
 }
 
-/// `src` (RGB, sw x sh) scaled to dw x dh by area averaging.
+/// `src` (RGB, sw x sh) scaled to dw x dh by area averaging. Output rows do not depend on each other: one band of
+/// rows per core (review R82), the same numbers as one pass.
 fn shrink(src: &[u8], (sw, sh): (usize, usize), (dw, dh): (usize, usize)) -> Vec<u8> {
     let cols = pixels::spans(sw, dw);
     let rows = pixels::spans(sh, dh);
     let mut out = vec![0u8; dw * dh * 3];
-    let mut line = vec![0f32; sw * 3];
-    for (y, (first, weights)) in rows.iter().enumerate() {
-        line.fill(0.0);
-        for (j, &wj) in weights.iter().enumerate() {
-            let at = (first + j) * sw * 3;
-            for (acc, &v) in line.iter_mut().zip(&src[at..at + sw * 3]) {
-                *acc += wj * f32::from(v);
-            }
+    let band = dh.div_ceil(thread::available_parallelism().map_or(2, usize::from)).max(1);
+    thread::scope(|scope| {
+        for (part, rws) in out.chunks_mut(band * dw * 3).zip(rows.chunks(band)) {
+            let cols = &cols;
+            scope.spawn(move || {
+                let mut line = vec![0f32; sw * 3];
+                for (y, (first, weights)) in rws.iter().enumerate() {
+                    line.fill(0.0);
+                    for (j, &wj) in weights.iter().enumerate() {
+                        let at = (first + j) * sw * 3;
+                        for (acc, &v) in line.iter_mut().zip(&src[at..at + sw * 3]) {
+                            *acc += wj * f32::from(v);
+                        }
+                    }
+                    for (x, (start, ws)) in cols.iter().enumerate() {
+                        let mut sum = [0f32; 3];
+                        for (i, &wi) in ws.iter().enumerate() {
+                            let at = (start + i) * 3;
+                            sum[0] += wi * line[at];
+                            sum[1] += wi * line[at + 1];
+                            sum[2] += wi * line[at + 2];
+                        }
+                        let o = (y * dw + x) * 3;
+                        part[o] = byte(sum[0]);
+                        part[o + 1] = byte(sum[1]);
+                        part[o + 2] = byte(sum[2]);
+                    }
+                }
+            });
         }
-        for (x, (start, ws)) in cols.iter().enumerate() {
-            let mut sum = [0f32; 3];
-            for (i, &wi) in ws.iter().enumerate() {
-                let at = (start + i) * 3;
-                sum[0] += wi * line[at];
-                sum[1] += wi * line[at + 1];
-                sum[2] += wi * line[at + 2];
-            }
-            let o = (y * dw + x) * 3;
-            out[o] = byte(sum[0]);
-            out[o + 1] = byte(sum[1]);
-            out[o + 2] = byte(sum[2]);
-        }
-    }
+    });
     out
 }
 
