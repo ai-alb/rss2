@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::compose::Stop;
 use super::job::{mb, render, save};
 use super::pdf;
-use super::plan::{self, Plan, Settings};
+use super::plan::{self, Format, Plan, Settings};
 use crate::io::decode::Scan;
 use crate::model::piece::{Bounds, Piece};
 use crate::model::unit;
@@ -65,15 +65,20 @@ pub(super) fn export_units(
     }
     let base = plan::safe_filename(&s.name);
     let total = groups.len();
-    // names that are taken are known now: say so before minutes of rendering (the check after the render stays for the exact names)
-    let exts: &[&str] = if as_pdf { &["pdf"] } else { &["jpg", "png"] };
+    // names that are taken are known now: say so before minutes of rendering (the check after the render stays for the exact names).
+    // A run writes one extension per image: PDF = pdf, PNG = png, JPEG = jpg. Auto and Side by side can end on either, so
+    // there the name is refused early only when both exist (review R101).
+    let exts: &[&str] = match (as_pdf, s.format, s.butt) {
+        (true, _, _) => &["pdf"],
+        (false, Format::Png, _) => &["png"],
+        (false, Format::Jpeg, false) => &["jpg"],
+        _ => &["jpg", "png"],
+    };
     let mut early: Vec<String> = Vec::new();
     for k in 1..=total {
-        for ext in exts {
-            let file = format!("{base}-{k}.{ext}");
-            if dir.join(&file).exists() {
-                early.push(file);
-            }
+        let files: Vec<String> = exts.iter().map(|ext| format!("{base}-{k}.{ext}")).collect();
+        if files.iter().all(|f| dir.join(f).exists()) {
+            early.extend(files);
         }
     }
     if !early.is_empty() {
