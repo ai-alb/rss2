@@ -67,10 +67,13 @@ impl Matcher {
                 target.copy_from_slice(&s.data[y0 * w * ch..(y0 + n) * w * ch]);
                 continue;
             };
-            let began = Instant::now();
             self.one_band(s, &field, f.nx, (y0, n), reach, target)?;
-            let card_row = began.elapsed().as_secs_f64() / n as f64;
             if !self.warp_trusted.get() {
+                // timed on a second submit of the same band: first-use set-up on the card must not count (review R78)
+                let mut again = vec![0u8; target.len()];
+                let began = Instant::now();
+                self.one_band(s, &field, f.nx, (y0, n), reach, &mut again)?;
+                let card_row = began.elapsed().as_secs_f64() / n as f64;
                 // the first rows the field moves, on the processor too (html self-test)
                 let m = (y0 + n - moved).min(64);
                 let mut own = vec![0u8; m * w * ch];

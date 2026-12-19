@@ -27,7 +27,15 @@ pub struct Source {
     pub upright: bool,
 }
 
+/// A number no other scan of this run has: a freed scan and a new one can sit at the same address, never share a number.
+pub fn next_serial() -> u64 {
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct Scan {
+    /// See `next_serial`.
+    pub serial: u64,
     pub w: u32,
     pub h: u32,
     /// 1 = grey, 3 = RGB. One byte per channel, rows top to bottom.
@@ -101,7 +109,7 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<Scan, String> {
     let (data, channels) = to_8bit(buf, frame.color_type, frame.bit_depth, px)?;
     let thumb = thumb::make(frame.width, frame.height, channels, &data);
     let preview = thumb::preview(frame.width, frame.height, channels, &data);
-    Ok(Scan { w: frame.width, h: frame.height, channels, data, dpi, thumb, preview, notes, folder: None, source: None })
+    Ok(Scan { serial: next_serial(), w: frame.width, h: frame.height, channels, data, dpi, thumb, preview, notes, folder: None, source: None })
 }
 
 /// 16 bit to 8 bit with rounding, alpha laid over white. Returns the pixels and their channel count.
@@ -185,7 +193,7 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<(Scan, bool), String> {
     let (data, w, h) = orient::apply(data, usize::from(info.width), usize::from(info.height), channels, orientation);
     let thumb = thumb::make(w as u32, h as u32, channels as u8, &data);
     let preview = thumb::preview(w as u32, h as u32, channels as u8, &data);
-    Ok((Scan { w: w as u32, h: h as u32, channels: channels as u8, data, dpi, thumb, preview, notes, folder: None, source: None }, orientation == 1))
+    Ok((Scan { serial: next_serial(), w: w as u32, h: h as u32, channels: channels as u8, data, dpi, thumb, preview, notes, folder: None, source: None }, orientation == 1))
 }
 
 /// Hypothesis, not proven: an sRGB profile names itself "sRGB" in its description.

@@ -155,7 +155,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
             down = score;
         }
     }
-    let ok = best >= 0.6 && bx > 0 && by > 0 && bx < wi && by < wi
+    // the score floor comes from the processor side (`PX.min_score`, params slot 2) so both accept the same blocks
+    let ok = best >= bitcast<f32>(P[2]) && bx > 0 && by > 0 && bx < wi && by < wi
         && (2.0 * best - left - right > 0.02) && (2.0 * best - up - down > 0.02);
     if (li == 0u) {
         RES[blk] = vec4<f32>(

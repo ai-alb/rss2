@@ -262,7 +262,7 @@ fn signature(sheet: &Sheet, s: &Settings, tint: bool) -> u64 {
     (s.seam == Seam::Blend, round(s.blend_px, 100.0), s.level, round(s.level_pct, 100.0), s.gray, s.format == Format::Jpeg, s.clean, s.clean_colours, round(s.clean_boost, 100.0), crate::export::blur::enabled(s), tint)
         .hash(&mut h);
     for p in sheet.pieces.iter().filter(|p| p.visible) {
-        let image = sheet.images.get(&p.id).map_or(0, |a| Arc::as_ptr(a) as usize);
+        let image = sheet.images.get(&p.id).map_or(0, |a| a.serial);
         (p.id, image, round(p.x, 100.0), round(p.y, 100.0), round(p.rot, 1000.0), p.crop.l, p.crop.t, p.crop.r, p.crop.b).hash(&mut h);
     }
     h.finish()

@@ -88,7 +88,7 @@ impl Matcher {
     }
 
     fn dispatch(&self, pairs: &[(Vec<f64>, Vec<f64>)], t: usize, r: usize) -> Result<Vec<Option<Match>>, String> {
-        let params: Vec<u8> = [t as u32, r as u32, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let params: Vec<u8> = [t as u32, r as u32, (super::PX.min_score as f32).to_bits(), 0].iter().flat_map(|v| v.to_le_bytes()).collect();
         let input = [
             self.upload(&params),
             self.upload(&words(pairs.iter().flat_map(|p| &p.0))),
