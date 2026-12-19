@@ -189,22 +189,30 @@ impl Gpu {
         });
 
         let load = f64::from(side) * f64::from(side) * count as f64 * anchors.len() as f64;
+        // A tilt that is over the budget on its own (Wide range) goes in several submits of whole rows (review R90, design
+        // D84): the card is the window's device and Windows resets a card whose job runs about 2 s. Same sums, same output.
         let per = ((BUDGET / load) as usize).max(1);
+        let rows = if load > BUDGET { ((BUDGET / (load / f64::from(side))) as usize).clamp(1, side as usize) } else { side as usize };
         for first in (0..tilts).step_by(per) {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Stop::Cancelled);
+            for top in (0..side as usize).step_by(rows) {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Stop::Cancelled);
+                }
+                // word 6: the first tilt of this submit, word 7: the first row
+                let mut words = [0u8; 8];
+                words[..4].copy_from_slice(&(first as f32).to_le_bytes());
+                words[4..].copy_from_slice(&(top as f32).to_le_bytes());
+                self.queue.write_buffer(&param_buffer, 24, &words);
+                let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                {
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+                    pass.set_pipeline(&self.pipe);
+                    pass.set_bind_group(0, &group, &[]);
+                    pass.dispatch_workgroups(side, rows.min(side as usize - top) as u32, per.min(tilts - first) as u32);
+                }
+                self.queue.submit([encoder.finish()]);
+                wait_for_card(&self.device, Some(cancel))?;
             }
-            // word 6: the first tilt of this submit
-            self.queue.write_buffer(&param_buffer, 24, &(first as f32).to_le_bytes());
-            let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-                pass.set_pipeline(&self.pipe);
-                pass.set_bind_group(0, &group, &[]);
-                pass.dispatch_workgroups(side, side, per.min(tilts - first) as u32);
-            }
-            self.queue.submit([encoder.finish()]);
-            wait_for_card(&self.device, Some(cancel))?;
         }
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

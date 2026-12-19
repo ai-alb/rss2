@@ -20,7 +20,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     let c = cos(th);
     let sn = sin(th);
     let dx = f32(i32(wid.x) - m) * stp;
-    let dy = f32(i32(wid.y) - m) * stp;
+    let row = wid.y + u32(P[7]);
+    let dy = f32(i32(row) - m) * stp;
     var n = 0i;
     var sa = 0i;
     var sb = 0i;
@@ -75,7 +76,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
         workgroupBarrier();
     }
     if (li == 0u) {
-        let o = ((tilt * side + wid.y) * side + wid.x) * 6u;
+        let o = ((tilt * side + row) * side + wid.x) * 6u;
         for (var j = 0u; j < 6u; j += 1u) {
             OUT[o + j] = R[j * 256u];
         }
