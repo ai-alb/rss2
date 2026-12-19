@@ -453,6 +453,7 @@ impl Sheet {
         self.pieces.clear();
         self.images.clear();
         self.originals.clear();
+        self.align_secs = None;
         self.sel = None;
         self.turned = false;
         self.frame = Frame::default();

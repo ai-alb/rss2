@@ -97,10 +97,14 @@ pub(super) fn export_units(
         let path = dir.join(&image.file);
         if let Err(e) = save(&path, &image.data) {
             // the files of this run did not exist before (checked above): take them away again, so no half set stays
-            for done in &written {
-                let _ = std::fs::remove_file(done);
-            }
-            let note = if written.is_empty() { String::new() } else { format!(" The {} image(s) written before it were removed again: nothing was saved.", written.len()) };
+            let stuck: Vec<String> = written.iter().filter(|done| std::fs::remove_file(done).is_err()).map(|done| done.display().to_string()).collect();
+            let note = if written.is_empty() {
+                String::new()
+            } else if stuck.is_empty() {
+                format!(" The {} image(s) written before it were removed again: nothing was saved.", written.len())
+            } else {
+                format!(" {} of the {} image(s) written before it could not be removed again: {}.", stuck.len(), written.len(), stuck.join(", "))
+            };
             return Err(Stop::Failed(format!("Can't save \"{}\". {e}{note}", path.display())));
         }
         written.push(path);

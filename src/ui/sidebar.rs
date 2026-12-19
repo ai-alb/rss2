@@ -49,6 +49,8 @@ pub struct Look<'a> {
     pub drag: Option<egui::Pos2>,
     /// An alignment, Auto-Fix or export is running: nothing here takes input (html `#side.busy`).
     pub busy: bool,
+    /// Scans are loading: the mode buttons wait (a switch would lay out a partial set).
+    pub loading: bool,
     /// The size estimate of the Export card.
     pub estimate: &'a export_card::EstimateView,
     /// The keyboard shortcuts, for the hints on the buttons.
@@ -272,7 +274,13 @@ fn show_card(ui: &mut egui::Ui, card: &mut Card, meta: &str, body: impl FnOnce(&
 /// Html lines 203-218.
 fn scans_body(ui: &mut egui::Ui, map: &mut GridMap, sheet: &mut Sheet, look: &Look, params: &mut Params, action: &mut Option<Action>) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    mode_row(ui, params, sheet);
+    // a mode switch lays out the scans loaded so far: it waits for the loader
+    ui.scope(|ui| {
+        if look.loading {
+            ui.disable();
+        }
+        mode_row(ui, params, sheet);
+    });
     add_row(ui, sheet, params.butt, action);
     folder_row(ui, action);
     match map.show(ui, sheet, look.drag) {

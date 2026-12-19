@@ -223,7 +223,7 @@ impl App {
         };
         // stitched: one piece, or an alignment ran, or the pieces were placed by hand
         let visible: Vec<&Piece> = self.sheet.pieces.iter().filter(|p| p.visible).collect();
-        if visible.len() > 1 && !visible.iter().any(|p| p.score.is_some() || (p.x, p.y) != p.laid) {
+        if visible.len() > 1 && !visible.iter().any(|p| p.score.is_some() || p.image_centre() != p.laid) {
             return Some("Stitch first (Auto-Fix & Align), then estimate.");
         }
         if Plan::new(bounds, self.sidebar.export.effective().scale).too_large() {
@@ -481,7 +481,7 @@ impl eframe::App for App {
         // order matters: the sidebar takes the left of the window, the stage gets what is left
         let locked = self.aligner.busy() || self.exporter.busy();
         let estimate_view = self.estimate_view();
-        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, estimate: &estimate_view, keys: &self.keys };
+        let look = sidebar::Look { status: &self.status, cropping: self.canvas.cropping, framing: self.canvas.framing, turning: self.canvas.turning, grid: self.canvas.grid, drag: drag.filter(|_| !locked), busy: locked, loading: self.loader.busy(), estimate: &estimate_view, keys: &self.keys };
         let action = if self.side_hidden {
             self.sidebar.forget_cells();
             None
@@ -501,6 +501,8 @@ impl eframe::App for App {
                 self.canvas.fit_wanted = true;
                 if self.sheet.pieces.len() > 1 && self.sidebar.align.auto_load {
                     self.auto_fix(&ctx, true);
+                } else {
+                    self.say("Scans reset to as loaded. Undo brings them back.", Tone::Plain);
                 }
             }
         }
@@ -526,6 +528,11 @@ impl eframe::App for App {
             // back in the Overlap mode: side by side holds the number at 0
             if self.sheet.overlap == 0.0 {
                 self.sheet.overlap = self.sheet.kept_overlap;
+            }
+            // the reset is not a mode switch: the scans stay as they lie (no fresh layout, no Auto-Fix); outlines as in Overlap
+            if self.was_butt {
+                self.was_butt = false;
+                self.canvas.outlines = true;
             }
             self.dpi_from_scans();
         }

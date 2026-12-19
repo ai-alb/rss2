@@ -131,10 +131,13 @@ impl App {
         let mut parts = vec![format!("Loaded {name}.")];
         parts.extend(scan.notes.iter().cloned());
         let first = self.sheet.pieces.is_empty();
+        let label = name.clone();
         if self.sheet.add_at(name, scan, row, col) {
             self.dpi_from_scans();
             self.canvas.fit_wanted |= first;
             self.say(parts.join(" "), Tone::Ok);
+        } else {
+            self.say(format!("There is no room for another scan: {label} was not added."), Tone::Bad);
         }
     }
 
