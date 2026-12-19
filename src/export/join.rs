@@ -360,6 +360,11 @@ pub fn join(parts: &[Part], axis: Axis) -> Result<(Vec<u8>, Report), String> {
             let src = &p.coeffs.components[ci];
             put(&mut comp.blocks, bx, src, axis, (0, 0), (first_mcu, 0), (take, copy_c))?;
             if let Some(s) = &strip {
+                // the redone strip must have the sampling of the scan, or `put` would place blocks wrongly (review R83)
+                let t = &s.components[ci];
+                if (t.h_sampling, t.v_sampling) != (comp.h_sampling, comp.v_sampling) {
+                    return Err("The re-encoded part has other JPEG settings than the scan: not supported.".to_string());
+                }
                 put(&mut comp.blocks, bx, &s.components[ci], axis, (0, 0), (first_mcu, full), (take, 1))?;
             }
             if ci == 0 && own_cross < cross {
@@ -388,7 +393,7 @@ pub fn join(parts: &[Part], axis: Axis) -> Result<(Vec<u8>, Report), String> {
                 Axis::Row => t.blocks_y == cross_mcus * g && t.blocks_x == tail_mcus * f,
                 Axis::Column => t.blocks_x == cross_mcus * g && t.blocks_y == tail_mcus * f,
             };
-            if !ok {
+            if !ok || (t.h_sampling, t.v_sampling) != (comp.h_sampling, comp.v_sampling) {
                 return Err("The re-encoded part does not fit: the JPEG settings of the scan are not supported.".to_string());
             }
             put(&mut comp.blocks, bx, t, axis, (0, 0), (exact, 0), (tail_mcus, cross_mcus))?;
