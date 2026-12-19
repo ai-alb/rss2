@@ -35,7 +35,14 @@ fn find_spot(pieces: &[Piece], at: usize, overlap: f64) -> Option<Spot> {
     cols_used.dedup();
     // the grid as it lies now, with the dragged piece in it
     let (rows, cols) = grid::trimmed(pieces);
-    let centre = |r: usize, c: usize| grid::cell_centre(pieces, rows, cols, overlap, (r, c));
+    // Side by side lies on `corner_centre` (rows packed from the left, touching), so the candidates are where the dragged
+    // piece would lie in that cell among the other scans, not the centre of a grid box (review R71)
+    let rest: Vec<Piece> = others.iter().map(|p| (*p).clone()).collect();
+    let centre = |r: usize, c: usize| {
+        let mut probe = me.clone();
+        (probe.row, probe.col) = (r, c);
+        grid::corner_centre(&rest, rows, cols, overlap, &probe)
+    };
     let mut best: Option<(f64, Spot)> = None;
     let mut offer = |place: (f64, f64), spot: Spot| {
         let d = (place.0 - x).hypot(place.1 - y);

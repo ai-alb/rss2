@@ -41,22 +41,32 @@ pub fn apply(data: Vec<u8>, w: usize, h: usize, ch: usize, o: u8) -> (Vec<u8>, u
     // 5 to 8 swap width and height
     let (ow, oh) = if o >= 5 { (h, w) } else { (w, h) };
     let mut out = vec![0u8; ow * oh * ch];
-    for y in 0..oh {
-        for x in 0..ow {
-            // source pixel of output pixel (x, y)
-            let (sx, sy) = match o {
-                2 => (w - 1 - x, y),
-                3 => (w - 1 - x, h - 1 - y),
-                4 => (x, h - 1 - y),
-                5 => (y, x),
-                6 => (y, h - 1 - x),
-                7 => (w - 1 - y, h - 1 - x),
-                _ => (w - 1 - y, x),
-            };
-            let s = (sy * w + sx) * ch;
-            let d = (y * ow + x) * ch;
-            out[d..d + ch].copy_from_slice(&data[s..s + ch]);
+    // output rows are independent: bands of rows go to the cores (same pixels as one pass)
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 16);
+    let band = oh.div_ceil(threads).max(1);
+    let data = &data;
+    std::thread::scope(|sc| {
+        for (b, chunk) in out.chunks_mut(band * ow * ch).enumerate() {
+            sc.spawn(move || {
+                for (r, row) in chunk.chunks_mut(ow * ch).enumerate() {
+                    let y = b * band + r;
+                    for x in 0..ow {
+                        // source pixel of output pixel (x, y)
+                        let (sx, sy) = match o {
+                            2 => (w - 1 - x, y),
+                            3 => (w - 1 - x, h - 1 - y),
+                            4 => (x, h - 1 - y),
+                            5 => (y, x),
+                            6 => (y, h - 1 - x),
+                            7 => (w - 1 - y, h - 1 - x),
+                            _ => (w - 1 - y, x),
+                        };
+                        let s = (sy * w + sx) * ch;
+                        row[x * ch..x * ch + ch].copy_from_slice(&data[s..s + ch]);
+                    }
+                }
+            });
         }
-    }
+    });
     (out, ow, oh)
 }

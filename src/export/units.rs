@@ -65,6 +65,23 @@ pub(super) fn export_units(
     }
     let base = plan::safe_filename(&s.name);
     let total = groups.len();
+    // names that are taken are known now: say so before minutes of rendering (the check after the render stays for the exact names)
+    let exts: &[&str] = if as_pdf { &["pdf"] } else { &["jpg", "png"] };
+    let mut early: Vec<String> = Vec::new();
+    for k in 1..=total {
+        for ext in exts {
+            let file = format!("{base}-{k}.{ext}");
+            if dir.join(&file).exists() {
+                early.push(file);
+            }
+        }
+    }
+    if !early.is_empty() {
+        return Err(Stop::Failed(format!(
+            "{} already in the folder. Nothing was saved. Change the File name in the Export card, or choose another folder.",
+            early.join(", ")
+        )));
+    }
     let mut images: Vec<Image> = Vec::with_capacity(total);
     for (k, group) in groups.iter().enumerate() {
         say(format!("Image {} of {total}\u{2026}", k + 1));
