@@ -506,7 +506,7 @@ impl eframe::App for App {
                 if self.sheet.pieces.len() > 1 && self.sidebar.align.auto_load {
                     self.auto_fix(&ctx, true);
                 } else {
-                    self.say("Scans reset to as loaded. Undo brings them back.", Tone::Plain);
+                    self.say("Scans reset to as loaded.", Tone::Plain);
                 }
             }
         }

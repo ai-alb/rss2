@@ -6,7 +6,7 @@ use super::App;
 use crate::align::job as align_job;
 use crate::autofix::flip;
 use crate::finish;
-use crate::model::piece::Piece;
+use crate::model::piece::{Crop, Piece};
 use crate::ui::sidebar::Tone;
 
 /// What a running Auto-Fix says when it is done.
@@ -20,6 +20,8 @@ pub(super) struct Auto {
     pub load_problems: Option<String>,
     /// When the click came (html `t0`, 4561).
     pub started: std::time::Instant,
+    /// Targets that had a crop when the run started: Auto-Fix resets it, the last message says so (design D83).
+    pub cropped: Vec<u32>,
 }
 
 impl App {
@@ -48,13 +50,14 @@ impl App {
             return;
         }
         self.canvas.end_modes();
+        let cropped: Vec<u32> = self.sheet.pieces.iter().filter(|p| targets.contains(&p.id) && p.crop != Crop::default()).map(|p| p.id).collect();
         self.sheet.remember(if all { "auto-fix all & align" } else { "auto-fix selected" });
         self.sheet.turned &= !all;
         if all {
             self.sheet.align_secs = None;
         }
         self.failures.clear();
-        self.auto = Some(Auto { all, guess: false, notes: Vec::new(), load_problems: None, started: std::time::Instant::now() });
+        self.auto = Some(Auto { all, guess: false, notes: Vec::new(), load_problems: None, started: std::time::Instant::now(), cropped });
         self.say("Auto-Fix\u{2026}", Tone::Plain);
         let task = align_job::Task::Auto { pieces: self.sheet.pieces.clone(), targets, grid: (self.sheet.rows, self.sheet.cols, self.sheet.overlap), align: all };
         self.aligner.start(ctx, task, self.sheet.images.clone(), self.sidebar.align);
@@ -175,6 +178,9 @@ impl App {
                 Some(p) if !auto.all => format!("Auto-fixed R{}C{}.", p.row + 1, p.col + 1),
                 _ => "Auto-Fix & Align done.".to_string(),
             });
+        }
+        if self.sheet.pieces.iter().any(|p| auto.cropped.contains(&p.id) && p.crop == Crop::default()) {
+            parts.push("Crop cleared.".to_string());
         }
         parts.extend(self.failures.iter().cloned());
         parts.extend(auto.notes);

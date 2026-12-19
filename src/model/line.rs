@@ -121,12 +121,13 @@ impl Sheet {
 
     /// The mode was switched (design D81): every scan goes back to the way it was loaded (no turn, no tilt, no crop,
     /// visible, no group, the pixels before any seam fit) in load order, and the mode lays them out as a fresh
-    /// load: Side by side on one row, touching, Overlap on the provisional grid. One undo step, none without scans.
+    /// load: Side by side on one row, touching, Overlap on the provisional grid. The undo and redo lists are emptied:
+    /// undo works inside one mode only (design D82).
     pub fn refresh(&mut self, butt: bool) {
         if self.pieces.is_empty() {
             return;
         }
-        self.remember("fresh layout");
+        self.forget_undo();
         self.butt = butt;
         self.turned = false;
         self.frame = Frame::default();

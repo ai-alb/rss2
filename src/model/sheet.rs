@@ -459,6 +459,11 @@ impl Sheet {
         self.frame = Frame::default();
         self.rows = 1;
         self.cols = 2;
+        self.forget_undo();
+    }
+
+    /// Empties both undo lists: what was done before a mode switch is not undone in the other mode (design D82).
+    pub fn forget_undo(&mut self) {
         self.history.clear();
         self.redo.clear();
         self.once = None;
