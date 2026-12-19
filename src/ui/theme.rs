@@ -65,11 +65,12 @@ fn fonts(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
     let fallback = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let mut add = |name: &str, file: &str| match std::fs::read(dir.join(file)) {
-        Ok(bytes) => {
+        // a damaged file would make egui panic when it builds the family: only whole TrueType / OpenType files go in
+        Ok(bytes) if sfnt_ok(&bytes) => {
             defs.font_data.insert(name.to_owned(), Arc::new(FontData::from_owned(bytes)));
             true
         }
-        Err(_) => false,
+        _ => false,
     };
     let regular = add("segoe", "segoeui.ttf");
     let bold = add("segoe-semibold", "seguisb.ttf");
@@ -86,4 +87,21 @@ fn fonts(ctx: &egui::Context) {
     // always registered: using an unknown family would panic
     defs.families.insert(FontFamily::Name(SEMIBOLD.into()), strong);
     ctx.set_fonts(defs);
+}
+
+/// A cheap check of a TrueType / OpenType file: known start, and every table the directory lists lies inside the file.
+fn sfnt_ok(b: &[u8]) -> bool {
+    if b.len() < 12 || !(b[..4] == [0, 1, 0, 0] || &b[..4] == b"OTTO" || &b[..4] == b"true") {
+        return false;
+    }
+    let tables = usize::from(u16::from_be_bytes([b[4], b[5]]));
+    if tables == 0 || b.len() < 12 + 16 * tables {
+        return false;
+    }
+    (0..tables).all(|i| {
+        let r = &b[12 + 16 * i..28 + 16 * i];
+        let offset = u32::from_be_bytes([r[8], r[9], r[10], r[11]]) as usize;
+        let length = u32::from_be_bytes([r[12], r[13], r[14], r[15]]) as usize;
+        offset.checked_add(length).is_some_and(|end| end <= b.len())
+    })
 }

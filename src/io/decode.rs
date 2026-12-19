@@ -172,6 +172,11 @@ fn decode_jpeg(bytes: &[u8], name: &str) -> Result<(Scan, bool), String> {
 
     let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options.jpeg_set_out_colorspace(space));
     decoder.decode_headers().map_err(|e| e.to_string())?;
+    // every 8 x 8 block costs at least one bit in the data, so no real JPEG holds more than 512 pixels per byte:
+    // a header that asks for more is corrupt (and would ask for gigabytes of zeroed memory)
+    if usize::from(info.width).saturating_mul(usize::from(info.height)) / 512 > bytes.len() {
+        return Err("The picture data is corrupt.".to_string());
+    }
     let size = decoder.output_buffer_size().filter(|&n| n <= MAX_BYTES).ok_or("The picture is too large.")?;
     let mut data = vec![0u8; size];
     decoder.decode_into(&mut data).map_err(|e| e.to_string())?;

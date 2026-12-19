@@ -19,7 +19,28 @@ mod view;
 
 use eframe::egui;
 
+/// The release build aborts on a panic (Cargo.toml), and the window has no console: say what happened first and
+/// keep the text in `%APPDATA%\rsst\crash.txt`.
+fn crash_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let text = info.to_string();
+        let mut note = String::new();
+        if let Some(dir) = std::env::var_os("APPDATA").map(|d| std::path::PathBuf::from(d).join("rsst")) {
+            let file = dir.join("crash.txt");
+            if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&file, &text).is_ok() {
+                note = format!("\n\nThe text is also in {}", file.display());
+            }
+        }
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Scan Stitcher")
+            .set_description(format!("Scan Stitcher hit an error and has to close. Unsaved work is lost.\n\n{text}{note}"))
+            .show();
+    }));
+}
+
 fn main() -> eframe::Result {
+    crash_hook();
     let vb = egui::ViewportBuilder::default()
         .with_title("Scan Stitcher")
         .with_inner_size([1280.0, 800.0])
@@ -41,7 +62,7 @@ fn main() -> eframe::Result {
         });
     }
     let opts = eframe::NativeOptions { viewport: vb, wgpu_options: wgpu_cfg, ..Default::default() };
-    eframe::run_native(
+    let result = eframe::run_native(
         "Scan Stitcher",
         opts,
         Box::new(|cc| {
@@ -53,7 +74,16 @@ fn main() -> eframe::Result {
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    // no console in the release build: without this a failed start (no DirectX 12 card) shows nothing
+    if let Err(e) = &result {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Scan Stitcher")
+            .set_description(format!("Scan Stitcher could not start. It needs a DirectX 12 graphics card.\n\n{e}"))
+            .show();
+    }
+    result
 }
 
 /// Window and taskbar icon as raw RGBA (the exe file icon comes from `build.rs`).
